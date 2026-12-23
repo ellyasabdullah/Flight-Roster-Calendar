@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Flight Roster Fridge Calendar</title>
 
-    <!-- PWA Meta Tags -->
+    <!-- PWA Meta Tags & Hosted Manifest (for Android Share Target support on GitHub Pages) -->
+    <link id="pwa-manifest-link" rel="manifest" href="./manifest.json">
     <meta name="theme-color" content="#1e3a8a">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -304,7 +305,7 @@
 
     <!-- Helpful Print Tip (Hidden when Printing) -->
     <p class="no-print mt-4 text-xs text-slate-500 text-center max-w-xl">
-        Tip: Upload a monthly Roster Report PDF or Excel file using the green button above — your roster is saved privately on this device for offline viewing. When printing, select paper size <strong id="print-tip-size">A5 (148 × 210 mm)</strong>, scale <strong>100%</strong>, margins <strong>None</strong>, and enable <strong>Background graphics</strong>.
+        Tip: Upload a monthly Roster Report PDF or Excel file using the green button above (or share directly from Android once installed) — your roster is saved privately on this device. When printing, select paper size <strong id="print-tip-size">A5 (148 × 210 mm)</strong>, scale <strong>100%</strong>, margins <strong>None</strong>, and enable <strong>Background graphics</strong>.
     </p>
 
     <!-- PWA Install & Storage Modal (Hidden when Printing) -->
@@ -313,15 +314,22 @@
             <div class="flex items-start justify-between gap-3 mb-3">
                 <div>
                     <h3 class="text-base font-bold text-slate-900">Install Flight Calendar App</h3>
-                    <p class="text-xs text-slate-500 mt-0.5">Add to your Home Screen for one-tap offline access.</p>
+                    <p class="text-xs text-slate-500 mt-0.5">Add to your Home Screen for one-tap offline &amp; Android Share access.</p>
                 </div>
                 <button type="button" onclick="closeInstallModal()" class="text-slate-400 hover:text-slate-700 text-xl leading-none font-bold px-1 cursor-pointer" aria-label="Close">&times;</button>
             </div>
 
             <div class="space-y-2.5 text-xs text-slate-600 bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 mb-4">
+                <p><strong class="text-slate-900">Android (Chrome):</strong> Tap the <strong>⋮ Menu</strong> and select <strong>Install app</strong>. Once installed (with <code>manifest.json</code> &amp; <code>sw.js</code> on GitHub Pages), you can tap <strong>Share</strong> on any PDF/Excel file to load it automatically.</p>
                 <p><strong class="text-slate-900">iPhone / iPad (Safari):</strong> Tap the <strong>Share</strong> icon, scroll down, and tap <strong>Add to Home Screen</strong>.</p>
-                <p><strong class="text-slate-900">Android (Chrome):</strong> Tap the <strong>⋮ Menu</strong> in the top-right and select <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
                 <p><strong class="text-slate-900">Desktop (Chrome / Edge):</strong> Click the <strong>Install</strong> icon on the right side of the address bar.</p>
+            </div>
+
+            <div class="mb-4 p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 flex items-center justify-between gap-2">
+                <span class="text-[11px] text-blue-900 font-medium">Need PNG app icons for GitHub Pages?</span>
+                <button type="button" onclick="downloadAppIcons()" class="px-3 py-1.5 rounded-lg bg-blue-900 hover:bg-blue-800 text-white text-[11px] font-semibold shrink-0 transition cursor-pointer">
+                    Download Icons
+                </button>
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -405,6 +413,8 @@
 
         // Application UI & Active Roster State (blank current month by default, no personal data)
         const STORAGE_KEY = 'flight_roster_fridge_calendar_pwa_v2';
+        const SHARE_CACHE_NAME = 'flight-calendar-shared-v1';
+        const SHARE_CACHE_KEY = './pending-shared-roster';
         let deferredInstallPrompt = null;
         const today = new Date();
 
@@ -510,7 +520,7 @@
         }
 
         // =====================================================================
-        // PWA MANIFEST, ICON GENERATION & INSTALL PROMPT
+        // PWA MANIFEST, SERVICE WORKER, ANDROID SHARE RECEIVER & ICON GENERATOR
         // =====================================================================
         function createAppIconDataUrl(size) {
             const canvas = document.createElement('canvas');
@@ -564,6 +574,22 @@
             return canvas.toDataURL('image/png');
         }
 
+        function downloadAppIcons() {
+            [192, 512].forEach((size, idx) => {
+                setTimeout(() => {
+                    const dataUrl = createAppIconDataUrl(size);
+                    if (!dataUrl) return;
+                    const a = document.createElement('a');
+                    a.href = dataUrl;
+                    a.download = `icon-${size}.png`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                }, idx * 250);
+            });
+            showStatus('Downloading icon-192.png and icon-512.png for your GitHub repository.', 'info');
+        }
+
         function updateNetworkBadge() {
             const badge = document.getElementById('pwa-network-badge');
             if (!badge) return;
@@ -576,7 +602,7 @@
             }
         }
 
-        function initPWA() {
+        async function initPWA() {
             try {
                 const icon192 = createAppIconDataUrl(192);
                 const icon512 = createAppIconDataUrl(512);
@@ -588,27 +614,47 @@
                     document.head.appendChild(appleTouch);
                 }
 
-                const manifest = {
-                    name: 'Flight Roster Fridge Calendar',
-                    short_name: 'Flight Calendar',
-                    description: 'Printable A5 & A4 Flight Roster Fridge Calendar with PDF/Excel import and local airport timezones.',
-                    start_url: '.',
-                    display: 'standalone',
-                    background_color: '#f1f5f9',
-                    theme_color: '#1e3a8a',
-                    icons: [
-                        { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-                        { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
-                    ]
-                };
+                // Use hosted ./manifest.json when available (required for Android Share Target);
+                // otherwise fall back to a dynamic blob manifest for local/preview mode.
+                let hasHostedManifest = false;
+                if (window.location.protocol.startsWith('http')) {
+                    try {
+                        const res = await fetch('./manifest.json', { method: 'HEAD' });
+                        hasHostedManifest = res.ok;
+                    } catch (_) {
+                        hasHostedManifest = false;
+                    }
+                }
 
-                const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
-                const manifestLink = document.createElement('link');
-                manifestLink.rel = 'manifest';
-                manifestLink.href = URL.createObjectURL(blob);
-                document.head.appendChild(manifestLink);
+                if (!hasHostedManifest) {
+                    const manifest = {
+                        name: 'Flight Roster Fridge Calendar',
+                        short_name: 'Flight Calendar',
+                        description: 'Printable A5 & A4 Flight Roster Fridge Calendar with PDF/Excel import and local airport timezones.',
+                        start_url: '.',
+                        display: 'standalone',
+                        background_color: '#f1f5f9',
+                        theme_color: '#1e3a8a',
+                        icons: [
+                            { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+                            { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+                        ]
+                    };
+                    const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                    const linkEl = document.getElementById('pwa-manifest-link');
+                    if (linkEl) {
+                        linkEl.href = URL.createObjectURL(blob);
+                    }
+                }
+
+                // Register Service Worker (required to intercept Android Share Target POST requests)
+                if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+                    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(err => {
+                        console.info('Service Worker not registered (add sw.js to enable Android Share):', err.message);
+                    });
+                }
             } catch (err) {
-                console.warn('Manifest setup skipped:', err);
+                console.warn('PWA init skipped:', err);
             }
 
             window.addEventListener('beforeinstallprompt', (e) => {
@@ -619,6 +665,38 @@
             window.addEventListener('online', updateNetworkBadge);
             window.addEventListener('offline', updateNetworkBadge);
             updateNetworkBadge();
+        }
+
+        /**
+         * Checks if a roster PDF or Excel file was shared to this app via Android's Share menu
+         * (stored temporarily in Cache Storage by sw.js) and automatically loads it.
+         */
+        async function checkSharedRosterFile() {
+            if (!('caches' in window)) return;
+            try {
+                const cache = await caches.open(SHARE_CACHE_NAME);
+                const cachedRes = await cache.match(SHARE_CACHE_KEY);
+                if (!cachedRes) return;
+
+                const blob = await cachedRes.blob();
+                const rawName = cachedRes.headers.get('X-File-Name');
+                const fileName = rawName ? decodeURIComponent(rawName) : 'shared-roster.pdf';
+                const fileType = blob.type || (fileName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream');
+
+                // Remove temporary file from cache so refreshing doesn't re-import it
+                await cache.delete(SHARE_CACHE_KEY);
+
+                // Clean "?shared=1" from the address bar
+                if (window.location.search.includes('shared=')) {
+                    const cleanUrl = window.location.pathname + window.location.hash;
+                    window.history.replaceState({}, document.title, cleanUrl);
+                }
+
+                const sharedFile = new File([blob], fileName, { type: fileType });
+                await processRosterFile(sharedFile, true);
+            } catch (err) {
+                console.warn('Could not process shared roster file:', err);
+            }
         }
 
         async function handleInstallClick() {
@@ -665,14 +743,30 @@
         async function handleRosterUpload(event) {
             const file = event.target.files && event.target.files[0];
             if (!file) return;
+            try {
+                await processRosterFile(file, false);
+            } finally {
+                event.target.value = '';
+            }
+        }
 
-            const fileName = file.name.toLowerCase();
-            showStatus(`Reading "${file.name}"...`, 'info');
+        async function processRosterFile(file, fromAndroidShare = false) {
+            if (!file) return;
+
+            const fileName = (file.name || '').toLowerCase();
+            const fileType = (file.type || '').toLowerCase();
+            const isExcel = fileName.endsWith('.xlsx') || fileName.endsWith('.xls') || fileName.endsWith('.csv')
+                || fileType.includes('spreadsheet') || fileType.includes('excel') || fileType.includes('csv');
+
+            showStatus(
+                fromAndroidShare ? `Receiving shared roster "${file.name}"...` : `Reading "${file.name}"...`,
+                'info'
+            );
 
             try {
                 let extractedLines = [];
 
-                if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls') || fileName.endsWith('.csv')) {
+                if (isExcel) {
                     extractedLines = await extractLinesFromExcel(file);
                 } else {
                     extractedLines = await extractLinesFromPdf(file);
@@ -681,7 +775,7 @@
                 let parsed = parseRosterLines(extractedLines);
 
                 // If PDF had no selectable text (image-based / scanned PDF), try OCR fallback
-                if ((!parsed || Object.keys(parsed.events).length === 0) && fileName.endsWith('.pdf')) {
+                if ((!parsed || Object.keys(parsed.events).length === 0) && !isExcel) {
                     showStatus('No selectable text found in PDF — running OCR scan (may take ~10–20s)...', 'info');
                     const ocrLines = await extractLinesFromPdfWithOCR(file);
                     parsed = parseRosterLines(ocrLines);
@@ -703,16 +797,14 @@
 
                 const flightDays = Object.values(parsed.events).filter(e => e.type !== 'layover').length;
                 const layoverDays = Object.values(parsed.events).filter(e => e.type === 'layover').length;
+                const sourcePrefix = fromAndroidShare ? 'Imported via Share — ' : '';
                 showStatus(
-                    `Loaded ${MONTH_NAMES[parsed.monthIndex]} ${parsed.year}: ${flightDays} flying day(s) and ${layoverDays} layover day(s). Saved offline!`,
+                    `${sourcePrefix}Loaded ${MONTH_NAMES[parsed.monthIndex]} ${parsed.year}: ${flightDays} flying day(s) and ${layoverDays} layover day(s). Saved offline!`,
                     'success'
                 );
             } catch (err) {
                 console.error('Roster upload error:', err);
                 showStatus(`Could not read roster file: ${err.message || 'Unknown error'}`, 'error');
-            } finally {
-                // Allow re-uploading the same file if needed
-                event.target.value = '';
             }
         }
 
@@ -941,10 +1033,9 @@
                 // Ignore header / footer lines
                 if (/Pairing\/Activity|Duty Report|Updated Date|Roster Report/i.test(line)) continue;
 
-                // Check for a date in this line (note: ignore the Updated Date at the far right if another date exists first)
+                // Check for a date in this line (ignore Updated Date at the far right if another date exists first)
                 const datesInLine = [...line.matchAll(dateRegex)];
                 if (datesInLine.length > 0) {
-                    // Use the first date on the line if it matches the roster month (or if it's near the start)
                     const firstDate = datesInLine[0];
                     const dDay = parseInt(firstDate[1], 10);
                     const dMon = MONTH_ABBR[firstDate[2].toUpperCase()];
@@ -1014,7 +1105,6 @@
                         });
                     }
                 } else {
-                    // General multi-sector pairing
                     for (let i = 0; i < rawFlights.length && (i * 2 + 1) < stnTimes.length; i++) {
                         sectorsByDay[currentDay].push({
                             flt: rawFlights[i],
@@ -1524,6 +1614,7 @@
             applyPaperLayout();
             renderCalendar();
             initPWA();
+            checkSharedRosterFile();
         });
     </script>
 </body>
