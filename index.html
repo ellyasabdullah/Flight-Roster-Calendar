@@ -1,0 +1,1530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flight Roster Fridge Calendar</title>
+
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#1e3a8a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Flight Calendar">
+    <meta name="description" content="Printable A5 & A4 Flight Roster Fridge Calendar PWA with offline storage, local airport timezones, and PDF/Excel roster import.">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Font: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- PDF.js for in-browser PDF roster parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+    <!-- SheetJS for direct Excel (.xlsx / .xls / .csv) roster parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+    <!-- Dynamic @page print rule updated by JS when switching A5/A4 or Portrait/Landscape -->
+    <style id="dynamic-page-style">
+        @page { size: 148mm 210mm; margin: 0; }
+    </style>
+
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+
+        /* Exact A5 & A4 Sheet Styling for Screen Preview */
+        .a5-sheet {
+            box-sizing: border-box;
+            background: #ffffff;
+            box-shadow: 0 20px 45px -12px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.06);
+            transition: all 0.25s ease;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .paper-a5.paper-portrait {
+            width: 148mm;
+            height: 210mm;
+            max-width: 100%;
+        }
+
+        .paper-a5.paper-landscape {
+            width: 210mm;
+            height: 148mm;
+            max-width: 100%;
+        }
+
+        .paper-a4.paper-portrait {
+            width: 210mm;
+            height: 297mm;
+            max-width: 100%;
+        }
+
+        .paper-a4.paper-landscape {
+            width: 297mm;
+            height: 210mm;
+            max-width: 100%;
+        }
+
+        /* Responsive scaling on smaller screens so there is no horizontal scrolling */
+        @media screen and (max-width: 1120px) {
+            .paper-a4.paper-landscape {
+                width: 100%;
+                height: auto;
+                min-height: 520px;
+                aspect-ratio: 297 / 210;
+            }
+        }
+
+        @media screen and (max-width: 840px) {
+            .paper-a5.paper-landscape {
+                width: 100%;
+                height: auto;
+                min-height: 440px;
+                aspect-ratio: 210 / 148;
+            }
+            .paper-a5.paper-portrait {
+                width: 100%;
+                height: auto;
+                min-height: 520px;
+                aspect-ratio: 148 / 210;
+            }
+            .paper-a4.paper-portrait {
+                width: 100%;
+                height: auto;
+                min-height: 620px;
+                aspect-ratio: 210 / 297;
+            }
+        }
+
+        /* On narrow phone screens, allow cells to expand vertically so wrapped times never clip */
+        @media screen and (max-width: 640px) {
+            .a5-sheet {
+                aspect-ratio: auto !important;
+                height: auto !important;
+                overflow: visible;
+            }
+        }
+
+        /* Print Media Rules: Output exact physical A5 or A4 dimensions with zero margins */
+        @media print {
+            html, body {
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+                width: 100%;
+                height: 100%;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-wrapper {
+                padding: 0 !important;
+                margin: 0 !important;
+                display: block !important;
+            }
+            .a5-sheet {
+                box-shadow: none !important;
+                border: none !important;
+                border-radius: 0 !important;
+                margin: 0 !important;
+                padding: 5mm !important;
+                page-break-after: avoid;
+                page-break-inside: avoid;
+            }
+            .paper-a5.paper-portrait {
+                width: 148mm !important;
+                height: 210mm !important;
+            }
+            .paper-a5.paper-landscape {
+                width: 210mm !important;
+                height: 148mm !important;
+            }
+            .paper-a4.paper-portrait {
+                width: 210mm !important;
+                height: 297mm !important;
+                padding: 8mm !important;
+            }
+            .paper-a4.paper-landscape {
+                width: 297mm !important;
+                height: 210mm !important;
+                padding: 8mm !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col items-center py-4 px-3 sm:py-6 sm:px-6">
+
+    <!-- Top Control Toolbar (Hidden when Printing) -->
+    <header class="no-print w-full max-w-5xl bg-white/95 backdrop-blur border border-slate-200/80 rounded-2xl shadow-sm p-3 sm:p-4 mb-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <!-- App Brand & Network Status -->
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-900 text-white flex items-center justify-center shrink-0 shadow-sm">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+                </svg>
+            </div>
+            <div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h1 class="text-sm sm:text-base font-bold text-slate-900 leading-tight">Flight Roster Fridge Calendar</h1>
+                    <span id="pwa-network-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        Offline Ready
+                    </span>
+                </div>
+                <p id="toolbar-subtitle" class="text-xs text-slate-500">148 × 210 mm (A5) • Upload Roster PDF / Excel</p>
+            </div>
+        </div>
+
+        <!-- Customization Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+            <!-- Hidden File Input for Roster PDF / Excel -->
+            <input id="roster-file-input" type="file" accept=".pdf,.xlsx,.xls,.csv,application/pdf" class="hidden" onchange="handleRosterUpload(event)">
+
+            <!-- Upload Roster Button -->
+            <button type="button" onclick="document.getElementById('roster-file-input').click()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+                </svg>
+                Upload Roster
+            </button>
+
+            <!-- Paper Size Toggle (A5 / A4) -->
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
+                <button id="btn-size-a5" type="button" onclick="setPaperSize('a5')" class="px-2.5 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition cursor-pointer">
+                    A5
+                </button>
+                <button id="btn-size-a4" type="button" onclick="setPaperSize('a4')" class="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer">
+                    A4
+                </button>
+            </div>
+
+            <!-- Orientation Toggle -->
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
+                <button id="btn-portrait" type="button" onclick="setOrientation('portrait')" class="px-2.5 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition cursor-pointer">
+                    Portrait
+                </button>
+                <button id="btn-landscape" type="button" onclick="setOrientation('landscape')" class="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer">
+                    Landscape
+                </button>
+            </div>
+
+            <!-- Week Start Toggle -->
+            <button id="btn-weekstart" type="button" onclick="toggleWeekStart()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium transition cursor-pointer">
+                Week: Mon–Sun
+            </button>
+
+            <!-- Flight Details Toggle -->
+            <button id="btn-fltnum" type="button" onclick="toggleFlightNumbers()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium transition cursor-pointer">
+                Times &amp; Flt #: On
+            </button>
+
+            <!-- Timezone Toggle (Local Airport Time vs Home Base Time) -->
+            <button id="btn-timezone" type="button" onclick="toggleTimezoneMode()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium transition cursor-pointer">
+                Time: Local
+            </button>
+
+            <!-- Install App Button -->
+            <button id="btn-install-app" type="button" onclick="handleInstallClick()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+                </svg>
+                Install App
+            </button>
+
+            <!-- Print Button -->
+            <button type="button" onclick="printCalendar()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                </svg>
+                <span id="btn-print-label">Print / Save A5 PDF</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Status Notification Banner (Hidden when Printing) -->
+    <div id="status-banner" class="no-print hidden w-full max-w-5xl mb-4 rounded-xl border px-4 py-2.5 text-xs sm:text-sm font-medium flex items-center justify-between gap-3">
+        <span id="status-message"></span>
+        <button type="button" onclick="hideStatus()" class="text-current opacity-70 hover:opacity-100 font-bold px-1.5 cursor-pointer" aria-label="Dismiss">&times;</button>
+    </div>
+
+    <!-- Main Printable Sheet (A5 or A4) -->
+    <main class="print-wrapper w-full flex justify-center">
+        <section id="a5-sheet" class="a5-sheet paper-a5 paper-portrait rounded-2xl p-3.5 sm:p-4">
+
+            <!-- Calendar Header -->
+            <div class="flex items-end justify-between border-b-2 border-slate-900 pb-2 mb-2 shrink-0 gap-2">
+                <div>
+                    <div class="flex items-baseline gap-2">
+                        <h2 id="cal-month-title" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 leading-none">DECEMBER</h2>
+                        <span id="cal-year-title" class="text-xl sm:text-2xl font-light text-slate-400 leading-none">2026</span>
+                    </div>
+                    <p id="cal-crew-subtitle" class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-500 mt-1">Upload Roster PDF / Excel</p>
+                </div>
+
+                <!-- Compact Legend -->
+                <div class="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[9px] sm:text-[10px] font-semibold text-slate-600">
+                    <span class="inline-flex items-center gap-1">
+                        <span class="w-2.5 h-2.5 rounded-sm bg-sky-600 inline-block"></span>Day Trip
+                    </span>
+                    <span class="inline-flex items-center gap-1">
+                        <span class="w-2.5 h-2.5 rounded-sm bg-blue-900 inline-block"></span>Fly Out
+                    </span>
+                    <span class="inline-flex items-center gap-1">
+                        <span class="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block"></span>Away
+                    </span>
+                    <span class="inline-flex items-center gap-1">
+                        <span class="w-2.5 h-2.5 rounded-sm bg-emerald-600 inline-block"></span>Home
+                    </span>
+                </div>
+            </div>
+
+            <!-- Weekday Headers -->
+            <div id="weekday-headers" class="grid grid-cols-7 gap-1 sm:gap-1.5 mb-1 shrink-0"></div>
+
+            <!-- Dynamic Calendar Days Grid -->
+            <div id="calendar-grid" class="grid grid-cols-7 gap-1 sm:gap-1.5 flex-1"></div>
+
+            <!-- Footer Airport Code Legend -->
+            <footer class="mt-2 pt-1.5 border-t border-slate-200 flex items-center justify-between gap-2 text-[9px] sm:text-[10px] text-slate-500 shrink-0">
+                <span id="airport-legend" class="truncate font-medium">Upload a Roster PDF or Excel file to load flights</span>
+                <span id="timezone-footer-label" class="shrink-0 font-semibold text-slate-400">Local Airport Times</span>
+            </footer>
+
+        </section>
+    </main>
+
+    <!-- Helpful Print Tip (Hidden when Printing) -->
+    <p class="no-print mt-4 text-xs text-slate-500 text-center max-w-xl">
+        Tip: Upload a monthly Roster Report PDF or Excel file using the green button above — your roster is saved privately on this device for offline viewing. When printing, select paper size <strong id="print-tip-size">A5 (148 × 210 mm)</strong>, scale <strong>100%</strong>, margins <strong>None</strong>, and enable <strong>Background graphics</strong>.
+    </p>
+
+    <!-- PWA Install & Storage Modal (Hidden when Printing) -->
+    <div id="install-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4" onclick="if (event.target === this) closeInstallModal()">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-5 sm:p-6">
+            <div class="flex items-start justify-between gap-3 mb-3">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900">Install Flight Calendar App</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Add to your Home Screen for one-tap offline access.</p>
+                </div>
+                <button type="button" onclick="closeInstallModal()" class="text-slate-400 hover:text-slate-700 text-xl leading-none font-bold px-1 cursor-pointer" aria-label="Close">&times;</button>
+            </div>
+
+            <div class="space-y-2.5 text-xs text-slate-600 bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 mb-4">
+                <p><strong class="text-slate-900">iPhone / iPad (Safari):</strong> Tap the <strong>Share</strong> icon, scroll down, and tap <strong>Add to Home Screen</strong>.</p>
+                <p><strong class="text-slate-900">Android (Chrome):</strong> Tap the <strong>⋮ Menu</strong> in the top-right and select <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
+                <p><strong class="text-slate-900">Desktop (Chrome / Edge):</strong> Click the <strong>Install</strong> icon on the right side of the address bar.</p>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <button type="button" onclick="resetToDefaultRoster()" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold border border-rose-200 transition cursor-pointer">
+                    Clear Saved Roster
+                </button>
+                <button type="button" onclick="closeInstallModal()" class="px-4 py-2 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs font-semibold transition cursor-pointer">
+                    Done
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Configure PDF.js worker
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        // Month lookup tables
+        const MONTH_NAMES = [
+            'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
+            'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'
+        ];
+        const MONTH_ABBR = {
+            JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5,
+            JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11
+        };
+
+        // Common IATA airport code to city name mapping
+        const AIRPORT_CITIES = {
+            KUL: 'Kuala Lumpur', SZB: 'Subang', PEN: 'Penang', LGK: 'Langkawi',
+            JHB: 'Johor Bahru', KBR: 'Kota Bharu', TGG: 'Kuala Terengganu', KUA: 'Kuantan',
+            AOR: 'Alor Setar', IPH: 'Ipoh', BKI: 'Kota Kinabalu', KCH: 'Kuching',
+            MYY: 'Miri', SBW: 'Sibu', TWU: 'Tawau', SDK: 'Sandakan', LBU: 'Labuan', BTU: 'Bintulu',
+            UPG: 'Makassar', BPN: 'Balikpapan', CGK: 'Jakarta', DPS: 'Bali', SUB: 'Surabaya',
+            KNO: 'Medan', JOG: 'Yogyakarta', YIA: 'Yogyakarta', PLM: 'Palembang', PKU: 'Pekanbaru',
+            SIN: 'Singapore', BKK: 'Bangkok', HKT: 'Phuket', CNX: 'Chiang Mai',
+            SGN: 'Ho Chi Minh', HAN: 'Hanoi', DAD: 'Da Nang', PNH: 'Phnom Penh', RGN: 'Yangon',
+            MNL: 'Manila', CEB: 'Cebu', BWN: 'Brunei',
+            MED: 'Madinah', JED: 'Jeddah', RUH: 'Riyadh', DOH: 'Doha', DXB: 'Dubai', AUH: 'Abu Dhabi',
+            HKG: 'Hong Kong', TPE: 'Taipei', PVG: 'Shanghai', PEK: 'Beijing', PKX: 'Beijing',
+            CAN: 'Guangzhou', XMN: 'Xiamen', CTU: 'Chengdu', TFU: 'Chengdu',
+            NRT: 'Tokyo', HND: 'Tokyo', KIX: 'Osaka', ICN: 'Seoul',
+            SYD: 'Sydney', MEL: 'Melbourne', PER: 'Perth', ADL: 'Adelaide', BNE: 'Brisbane', AKL: 'Auckland',
+            LHR: 'London', CDG: 'Paris', AMS: 'Amsterdam', FRA: 'Frankfurt', IST: 'Istanbul',
+            DEL: 'Delhi', BOM: 'Mumbai', MAA: 'Chennai', BLR: 'Bengaluru', HYD: 'Hyderabad',
+            COK: 'Kochi', TRV: 'Trivandrum', ATQ: 'Amritsar', AMD: 'Ahmedabad', CCU: 'Kolkata',
+            DAC: 'Dhaka', KTM: 'Kathmandu', CMB: 'Colombo', MLE: 'Malé'
+        };
+
+        // IANA timezone mapping for IATA airport codes (handles DST & half-hour offsets automatically)
+        const AIRPORT_TIMEZONES = {
+            KUL: 'Asia/Kuala_Lumpur', SZB: 'Asia/Kuala_Lumpur', PEN: 'Asia/Kuala_Lumpur', LGK: 'Asia/Kuala_Lumpur',
+            JHB: 'Asia/Kuala_Lumpur', KBR: 'Asia/Kuala_Lumpur', TGG: 'Asia/Kuala_Lumpur', KUA: 'Asia/Kuala_Lumpur',
+            AOR: 'Asia/Kuala_Lumpur', IPH: 'Asia/Kuala_Lumpur', BKI: 'Asia/Kuala_Lumpur', KCH: 'Asia/Kuala_Lumpur',
+            MYY: 'Asia/Kuala_Lumpur', SBW: 'Asia/Kuala_Lumpur', TWU: 'Asia/Kuala_Lumpur', SDK: 'Asia/Kuala_Lumpur',
+            LBU: 'Asia/Kuala_Lumpur', BTU: 'Asia/Kuala_Lumpur',
+            UPG: 'Asia/Makassar', BPN: 'Asia/Makassar', DPS: 'Asia/Makassar',
+            CGK: 'Asia/Jakarta', SUB: 'Asia/Jakarta', KNO: 'Asia/Jakarta', JOG: 'Asia/Jakarta',
+            YIA: 'Asia/Jakarta', PLM: 'Asia/Jakarta', PKU: 'Asia/Jakarta',
+            SIN: 'Asia/Singapore', BWN: 'Asia/Brunei', MNL: 'Asia/Manila', CEB: 'Asia/Manila',
+            BKK: 'Asia/Bangkok', HKT: 'Asia/Bangkok', CNX: 'Asia/Bangkok',
+            SGN: 'Asia/Ho_Chi_Minh', HAN: 'Asia/Ho_Chi_Minh', DAD: 'Asia/Ho_Chi_Minh',
+            PNH: 'Asia/Phnom_Penh', RGN: 'Asia/Yangon',
+            MED: 'Asia/Riyadh', JED: 'Asia/Riyadh', RUH: 'Asia/Riyadh',
+            DOH: 'Asia/Qatar', DXB: 'Asia/Dubai', AUH: 'Asia/Dubai',
+            HKG: 'Asia/Hong_Kong', TPE: 'Asia/Taipei',
+            PVG: 'Asia/Shanghai', PEK: 'Asia/Shanghai', PKX: 'Asia/Shanghai',
+            CAN: 'Asia/Shanghai', XMN: 'Asia/Shanghai', CTU: 'Asia/Shanghai', TFU: 'Asia/Shanghai',
+            NRT: 'Asia/Tokyo', HND: 'Asia/Tokyo', KIX: 'Asia/Tokyo', ICN: 'Asia/Seoul',
+            SYD: 'Australia/Sydney', MEL: 'Australia/Melbourne', PER: 'Australia/Perth',
+            ADL: 'Australia/Adelaide', BNE: 'Australia/Brisbane', AKL: 'Pacific/Auckland',
+            LHR: 'Europe/London', CDG: 'Europe/Paris', AMS: 'Europe/Amsterdam',
+            FRA: 'Europe/Berlin', IST: 'Europe/Istanbul',
+            DEL: 'Asia/Kolkata', BOM: 'Asia/Kolkata', MAA: 'Asia/Kolkata', BLR: 'Asia/Kolkata',
+            HYD: 'Asia/Kolkata', COK: 'Asia/Kolkata', TRV: 'Asia/Kolkata', ATQ: 'Asia/Kolkata',
+            AMD: 'Asia/Kolkata', CCU: 'Asia/Kolkata',
+            DAC: 'Asia/Dhaka', KTM: 'Asia/Kathmandu', CMB: 'Asia/Colombo', MLE: 'Indian/Maldives'
+        };
+
+        // Application UI & Active Roster State (blank current month by default, no personal data)
+        const STORAGE_KEY = 'flight_roster_fridge_calendar_pwa_v2';
+        let deferredInstallPrompt = null;
+        const today = new Date();
+
+        const state = {
+            paperSize: 'a5',              // 'a5' (148x210mm) or 'a4' (210x297mm)
+            orientation: 'portrait',      // 'portrait' or 'landscape'
+            startOnMonday: true,          // true: Mon-Sun, false: Sun-Sat
+            showFlightNumbers: true,      // show flight numbers and sector times
+            useLocalTime: true,           // true: Local airport timezones, false: Home base time
+            year: today.getFullYear(),
+            monthIndex: today.getMonth(), // 0 = Jan ... 11 = Dec
+            crewName: '',
+            homeBase: '',
+            events: {}
+        };
+
+        // =====================================================================
+        // STATUS BANNER HELPERS
+        // =====================================================================
+        function showStatus(message, type = 'info') {
+            const banner = document.getElementById('status-banner');
+            const msgEl = document.getElementById('status-message');
+            if (!banner || !msgEl) return;
+
+            const styles = {
+                info: 'bg-blue-50 border-blue-200 text-blue-900',
+                success: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+                error: 'bg-rose-50 border-rose-200 text-rose-900'
+            };
+
+            banner.className = `no-print w-full max-w-5xl mb-4 rounded-xl border px-4 py-2.5 text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ${styles[type] || styles.info}`;
+            msgEl.textContent = message;
+            banner.classList.remove('hidden');
+        }
+
+        function hideStatus() {
+            const banner = document.getElementById('status-banner');
+            if (banner) banner.classList.add('hidden');
+        }
+
+        // =====================================================================
+        // OFFLINE STORAGE (localStorage)
+        // =====================================================================
+        function saveStateToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    paperSize: state.paperSize,
+                    orientation: state.orientation,
+                    startOnMonday: state.startOnMonday,
+                    showFlightNumbers: state.showFlightNumbers,
+                    useLocalTime: state.useLocalTime,
+                    year: state.year,
+                    monthIndex: state.monthIndex,
+                    crewName: state.crewName,
+                    homeBase: state.homeBase,
+                    events: state.events
+                }));
+            } catch (err) {
+                console.warn('Could not save state to localStorage:', err);
+            }
+        }
+
+        function loadStateFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const saved = JSON.parse(raw);
+                if (!saved || typeof saved !== 'object') return;
+
+                if (saved.paperSize === 'a4' || saved.paperSize === 'a5') state.paperSize = saved.paperSize;
+                if (saved.orientation === 'landscape' || saved.orientation === 'portrait') state.orientation = saved.orientation;
+                if (typeof saved.startOnMonday === 'boolean') state.startOnMonday = saved.startOnMonday;
+                if (typeof saved.showFlightNumbers === 'boolean') state.showFlightNumbers = saved.showFlightNumbers;
+                if (typeof saved.useLocalTime === 'boolean') state.useLocalTime = saved.useLocalTime;
+
+                if (saved.events && typeof saved.events === 'object' && Object.keys(saved.events).length > 0) {
+                    state.year = typeof saved.year === 'number' ? saved.year : state.year;
+                    state.monthIndex = typeof saved.monthIndex === 'number' ? saved.monthIndex : state.monthIndex;
+                    state.crewName = saved.crewName || '';
+                    state.homeBase = saved.homeBase || '';
+                    state.events = saved.events;
+                }
+            } catch (err) {
+                console.warn('Could not load saved state:', err);
+            }
+        }
+
+        function resetToDefaultRoster() {
+            try {
+                localStorage.removeItem(STORAGE_KEY);
+            } catch (err) {
+                console.warn('Could not clear localStorage:', err);
+            }
+            const now = new Date();
+            state.year = now.getFullYear();
+            state.monthIndex = now.getMonth();
+            state.crewName = '';
+            state.homeBase = '';
+            state.events = {};
+            closeInstallModal();
+            renderCalendar();
+            showStatus('Cleared saved roster from this device.', 'info');
+        }
+
+        // =====================================================================
+        // PWA MANIFEST, ICON GENERATION & INSTALL PROMPT
+        // =====================================================================
+        function createAppIconDataUrl(size) {
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return '';
+
+            const radius = size * 0.22;
+            ctx.fillStyle = '#1e3a8a';
+            ctx.beginPath();
+            ctx.moveTo(radius, 0);
+            ctx.lineTo(size - radius, 0);
+            ctx.quadraticCurveTo(size, 0, size, radius);
+            ctx.lineTo(size, size - radius);
+            ctx.quadraticCurveTo(size, size, size - radius, size);
+            ctx.lineTo(radius, size);
+            ctx.quadraticCurveTo(0, size, 0, size - radius);
+            ctx.lineTo(0, radius);
+            ctx.quadraticCurveTo(0, 0, radius, 0);
+            ctx.closePath();
+            ctx.fill();
+
+            // Draw minimalist plane silhouette
+            ctx.fillStyle = '#ffffff';
+            ctx.save();
+            ctx.translate(size / 2, size / 2);
+            ctx.rotate(-Math.PI / 4);
+            const s = size * 0.3;
+            ctx.beginPath();
+            ctx.moveTo(0, -s);
+            ctx.lineTo(s * 0.2, -s * 0.15);
+            ctx.lineTo(s, s * 0.15);
+            ctx.lineTo(s, s * 0.35);
+            ctx.lineTo(s * 0.2, s * 0.2);
+            ctx.lineTo(s * 0.15, s * 0.72);
+            ctx.lineTo(s * 0.45, s * 0.88);
+            ctx.lineTo(s * 0.45, s);
+            ctx.lineTo(0, s * 0.88);
+            ctx.lineTo(-s * 0.45, s);
+            ctx.lineTo(-s * 0.45, s * 0.88);
+            ctx.lineTo(-s * 0.15, s * 0.72);
+            ctx.lineTo(-s * 0.2, s * 0.2);
+            ctx.lineTo(-s, s * 0.35);
+            ctx.lineTo(-s, s * 0.15);
+            ctx.lineTo(-s * 0.2, -s * 0.15);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+
+            return canvas.toDataURL('image/png');
+        }
+
+        function updateNetworkBadge() {
+            const badge = document.getElementById('pwa-network-badge');
+            if (!badge) return;
+            if (navigator.onLine) {
+                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80';
+                badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Offline Ready';
+            } else {
+                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-300';
+                badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Offline Mode';
+            }
+        }
+
+        function initPWA() {
+            try {
+                const icon192 = createAppIconDataUrl(192);
+                const icon512 = createAppIconDataUrl(512);
+
+                if (icon192) {
+                    const appleTouch = document.createElement('link');
+                    appleTouch.rel = 'apple-touch-icon';
+                    appleTouch.href = icon192;
+                    document.head.appendChild(appleTouch);
+                }
+
+                const manifest = {
+                    name: 'Flight Roster Fridge Calendar',
+                    short_name: 'Flight Calendar',
+                    description: 'Printable A5 & A4 Flight Roster Fridge Calendar with PDF/Excel import and local airport timezones.',
+                    start_url: '.',
+                    display: 'standalone',
+                    background_color: '#f1f5f9',
+                    theme_color: '#1e3a8a',
+                    icons: [
+                        { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+                        { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+                    ]
+                };
+
+                const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                const manifestLink = document.createElement('link');
+                manifestLink.rel = 'manifest';
+                manifestLink.href = URL.createObjectURL(blob);
+                document.head.appendChild(manifestLink);
+            } catch (err) {
+                console.warn('Manifest setup skipped:', err);
+            }
+
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredInstallPrompt = e;
+            });
+
+            window.addEventListener('online', updateNetworkBadge);
+            window.addEventListener('offline', updateNetworkBadge);
+            updateNetworkBadge();
+        }
+
+        async function handleInstallClick() {
+            if (deferredInstallPrompt) {
+                try {
+                    deferredInstallPrompt.prompt();
+                    await deferredInstallPrompt.userChoice;
+                    deferredInstallPrompt = null;
+                    return;
+                } catch (err) {
+                    console.warn('Install prompt error:', err);
+                }
+            }
+            const modal = document.getElementById('install-modal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        }
+
+        function closeInstallModal() {
+            const modal = document.getElementById('install-modal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        // =====================================================================
+        // ROSTER FILE UPLOAD (PDF + EXCEL + OCR FALLBACK)
+        // =====================================================================
+        function normalizeHomoglyphs(str) {
+            if (!str) return '';
+            // Replace common Greek/Cyrillic lookalike characters (e.g., ΒΡΝ -> BPN)
+            const map = {
+                'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I', 'Κ': 'K', 'Μ': 'M',
+                'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X',
+                'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P',
+                'С': 'C', 'Т': 'T', 'У': 'Y', 'Х': 'X'
+            };
+            return str.replace(/[ΑΒΕΖΗΙΚΜΝΟΡΤΥΧАВЕКМНОРСТУХ]/g, ch => map[ch] || ch);
+        }
+
+        async function handleRosterUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const fileName = file.name.toLowerCase();
+            showStatus(`Reading "${file.name}"...`, 'info');
+
+            try {
+                let extractedLines = [];
+
+                if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls') || fileName.endsWith('.csv')) {
+                    extractedLines = await extractLinesFromExcel(file);
+                } else {
+                    extractedLines = await extractLinesFromPdf(file);
+                }
+
+                let parsed = parseRosterLines(extractedLines);
+
+                // If PDF had no selectable text (image-based / scanned PDF), try OCR fallback
+                if ((!parsed || Object.keys(parsed.events).length === 0) && fileName.endsWith('.pdf')) {
+                    showStatus('No selectable text found in PDF — running OCR scan (may take ~10–20s)...', 'info');
+                    const ocrLines = await extractLinesFromPdfWithOCR(file);
+                    parsed = parseRosterLines(ocrLines);
+                }
+
+                if (!parsed || Object.keys(parsed.events).length === 0) {
+                    showStatus('No operating flights could be detected in this file. Please upload a Crew Roster Report PDF or Excel file.', 'error');
+                    return;
+                }
+
+                state.year = parsed.year;
+                state.monthIndex = parsed.monthIndex;
+                state.crewName = parsed.crewName;
+                state.homeBase = parsed.homeBase;
+                state.events = parsed.events;
+
+                saveStateToStorage();
+                renderCalendar();
+
+                const flightDays = Object.values(parsed.events).filter(e => e.type !== 'layover').length;
+                const layoverDays = Object.values(parsed.events).filter(e => e.type === 'layover').length;
+                showStatus(
+                    `Loaded ${MONTH_NAMES[parsed.monthIndex]} ${parsed.year}: ${flightDays} flying day(s) and ${layoverDays} layover day(s). Saved offline!`,
+                    'success'
+                );
+            } catch (err) {
+                console.error('Roster upload error:', err);
+                showStatus(`Could not read roster file: ${err.message || 'Unknown error'}`, 'error');
+            } finally {
+                // Allow re-uploading the same file if needed
+                event.target.value = '';
+            }
+        }
+
+        /**
+         * Extracts normalized text lines from an Excel (.xlsx / .xls / .csv) file via SheetJS.
+         * Expands multi-line cells (e.g., two flights stacked in one Excel row) into clean lines.
+         */
+        async function extractLinesFromExcel(file) {
+            if (!window.XLSX) throw new Error('Excel library did not load. Please check your internet connection.');
+            const buffer = await file.arrayBuffer();
+            const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
+            const lines = [];
+
+            for (const sheetName of workbook.SheetNames) {
+                const sheet = workbook.Sheets[sheetName];
+                const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false });
+
+                for (const row of rows) {
+                    if (!Array.isArray(row)) continue;
+                    const cleanedCells = row.map(c => normalizeHomoglyphs(String(c == null ? '' : c)).trim());
+                    if (cleanedCells.every(c => !c)) continue;
+
+                    // Check if any cell has internal newlines (common for 2-sector turnaround rows)
+                    const splitCells = cleanedCells.map(c => c.split(/\r?\n/).map(s => s.trim()).filter(Boolean));
+                    const maxSubLines = Math.max(1, ...splitCells.map(arr => arr.length));
+
+                    if (maxSubLines > 1) {
+                        for (let i = 0; i < maxSubLines; i++) {
+                            const subLine = splitCells
+                                .map(arr => arr[i] || (i === 0 ? (arr[0] || '') : ''))
+                                .filter(Boolean)
+                                .join(' ');
+                            if (subLine.trim()) lines.push(subLine.trim());
+                        }
+                    } else {
+                        lines.push(cleanedCells.filter(Boolean).join(' '));
+                    }
+                }
+            }
+            return lines;
+        }
+
+        /**
+         * Extracts layout-ordered text lines from a PDF using PDF.js with viewport coordinate normalization.
+         * Also merges wrapped station/time pairs (e.g., "MED" directly above "02:37(+1)").
+         */
+        async function extractLinesFromPdf(file) {
+            if (!window.pdfjsLib) throw new Error('PDF library did not load. Please check your internet connection.');
+            const buffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+            const allLines = [];
+
+            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                const page = await pdf.getPage(pageNum);
+                const viewport = page.getViewport({ scale: 1.0 });
+                const textContent = await page.getTextContent();
+
+                // Normalize item coordinates to top-left origin using viewport transform
+                const items = [];
+                for (const item of textContent.items) {
+                    const text = normalizeHomoglyphs(item.str || '').trim();
+                    if (!text) continue;
+                    const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+                    items.push({
+                        text,
+                        x: tx[4],
+                        y: tx[5],
+                        w: Math.abs(item.width || 0)
+                    });
+                }
+
+                // Merge wrapped time tokens directly below a 3-letter station code (e.g., MED \n 02:37(+1))
+                items.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+                const consumed = new Set();
+                for (let i = 0; i < items.length; i++) {
+                    if (consumed.has(i)) continue;
+                    const stnItem = items[i];
+                    if (/^[A-Z]{3}$/.test(stnItem.text)) {
+                        for (let j = i + 1; j < items.length; j++) {
+                            if (consumed.has(j)) continue;
+                            const dy = items[j].y - stnItem.y;
+                            if (dy > 16) break;
+                            if (dy >= 2 && Math.abs(items[j].x - stnItem.x) <= 40 && /^\d{2}:\d{2}(?:\([+-]\d+\))?$/.test(items[j].text)) {
+                                stnItem.text = `${stnItem.text} ${items[j].text}`;
+                                consumed.add(j);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                const activeItems = items.filter((_, idx) => !consumed.has(idx));
+
+                // Group items into visual rows by Y-coordinate proximity
+                const rows = [];
+                for (const item of activeItems) {
+                    let matchedRow = null;
+                    for (const row of rows) {
+                        if (Math.abs(row.y - item.y) <= 4.5) {
+                            matchedRow = row;
+                            break;
+                        }
+                    }
+                    if (matchedRow) {
+                        matchedRow.items.push(item);
+                    } else {
+                        rows.push({ y: item.y, items: [item] });
+                    }
+                }
+
+                rows.sort((a, b) => a.y - b.y);
+                for (const row of rows) {
+                    row.items.sort((a, b) => a.x - b.x);
+                    let line = '';
+                    let prevEnd = null;
+                    for (const it of row.items) {
+                        if (prevEnd !== null) {
+                            // Keep tightly adjacent fragments joined (e.g., "MH" + "847" -> "MH847")
+                            const gap = it.x - prevEnd;
+                            const isFlightSplit = /^[A-Z]{2}$/.test(line.slice(-2)) && /^\d{2,4}$/.test(it.text) && gap < 6;
+                            line += isFlightSplit ? it.text : ' ' + it.text;
+                        } else {
+                            line = it.text;
+                        }
+                        prevEnd = it.x + it.w;
+                    }
+                    if (line.trim()) allLines.push(line.trim());
+                }
+            }
+
+            return allLines;
+        }
+
+        /**
+         * Lazy-loads Tesseract.js to OCR image-based / scanned PDF pages if PDF.js finds no text.
+         */
+        async function extractLinesFromPdfWithOCR(file) {
+            if (!window.Tesseract) {
+                await new Promise((resolve, reject) => {
+                    const s = document.createElement('script');
+                    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+                    s.onload = resolve;
+                    s.onerror = () => reject(new Error('Could not load OCR engine.'));
+                    document.head.appendChild(s);
+                });
+            }
+
+            const buffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+            const lines = [];
+
+            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                const page = await pdf.getPage(pageNum);
+                const viewport = page.getViewport({ scale: 2.0 });
+                const canvas = document.createElement('canvas');
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                const ctx = canvas.getContext('2d');
+                await page.render({ canvasContext: ctx, viewport }).promise;
+
+                const result = await Tesseract.recognize(canvas, 'eng');
+                const pageText = normalizeHomoglyphs((result && result.data && result.data.text) || '');
+                for (const l of pageText.split(/\r?\n/)) {
+                    if (l.trim()) lines.push(l.trim());
+                }
+            }
+            return lines;
+        }
+
+        /**
+         * Parses normalized roster lines into { year, monthIndex, crewName, homeBase, events }.
+         * Supports standard Airline Crew Roster Reports (including stacked turnaround rows and wrapped cells).
+         */
+        function parseRosterLines(lines) {
+            if (!Array.isArray(lines) || lines.length === 0) return null;
+
+            const fullText = lines.join('\n');
+
+            // 1. Detect Month & Year from date range header (e.g., "01-Dec-2026 to 31-Dec-2026") or first date
+            let year = today.getFullYear();
+            let monthIndex = today.getMonth();
+            const rangeMatch = fullText.match(/(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{4})\s+to\s+(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{4})/i);
+            if (rangeMatch && MONTH_ABBR[rangeMatch[2].toUpperCase()] !== undefined) {
+                monthIndex = MONTH_ABBR[rangeMatch[2].toUpperCase()];
+                year = parseInt(rangeMatch[3], 10);
+            } else {
+                const anyDate = fullText.match(/\b(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{4})\b/i);
+                if (anyDate && MONTH_ABBR[anyDate[2].toUpperCase()] !== undefined) {
+                    monthIndex = MONTH_ABBR[anyDate[2].toUpperCase()];
+                    year = parseInt(anyDate[3], 10);
+                }
+            }
+
+            // 2. Detect Crew Name and Home Base from pipe-delimited header (e.g., "NAME | 123456 | NBA | KUL | FS")
+            let crewName = '';
+            let homeBase = '';
+            for (const line of lines.slice(0, 12)) {
+                if (line.includes('|')) {
+                    const parts = line.split('|').map(p => p.trim()).filter(Boolean);
+                    if (parts.length >= 2 && /[A-Za-z]{3,}/.test(parts[0]) && !/^FH:/i.test(parts[0])) {
+                        crewName = parts[0];
+                        const baseCandidate = parts.find(p => /^[A-Z]{3}$/.test(p) && AIRPORT_CITIES[p]);
+                        if (baseCandidate) homeBase = baseCandidate;
+                        break;
+                    }
+                }
+            }
+
+            // 3. Parse sectors day-by-day
+            const sectorsByDay = {};
+            let currentDay = null;
+            const dateRegex = /\b(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{4})\b/g;
+            const flightRegex = /\b([A-Z]{2}\s?\d{2,4}[A-Z]?)\b/g;
+            const stnTimeRegex = /\b([A-Z]{3})\s+(\d{2}:\d{2}(?:\([+-]\d+\))?)\b/g;
+
+            // Words that look like 3-letter codes but are not airport stations
+            const NON_AIRPORTS = new Set([
+                'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN',
+                'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
+                'ACY', 'DEP', 'ARR', 'STN', 'HRS', 'SDC', 'NBA', 'OPR', 'OFF', 'DAY', 'FLT', 'UPD', 'SYS'
+            ]);
+
+            for (const rawLine of lines) {
+                const line = normalizeHomoglyphs(rawLine);
+
+                // Ignore header / footer lines
+                if (/Pairing\/Activity|Duty Report|Updated Date|Roster Report/i.test(line)) continue;
+
+                // Check for a date in this line (note: ignore the Updated Date at the far right if another date exists first)
+                const datesInLine = [...line.matchAll(dateRegex)];
+                if (datesInLine.length > 0) {
+                    // Use the first date on the line if it matches the roster month (or if it's near the start)
+                    const firstDate = datesInLine[0];
+                    const dDay = parseInt(firstDate[1], 10);
+                    const dMon = MONTH_ABBR[firstDate[2].toUpperCase()];
+                    if (dMon === monthIndex && dDay >= 1 && dDay <= 31 && firstDate.index < 45) {
+                        currentDay = dDay;
+                    }
+                }
+
+                if (!currentDay) continue;
+
+                // Find operating flight numbers (e.g., MH847, AK512, SQ108)
+                const rawFlights = [...line.matchAll(flightRegex)]
+                    .map(m => m[1].replace(/\s+/g, ''))
+                    .filter(f => !/^(?:DH|FH|AC|OP)\d+$/i.test(f));
+
+                if (rawFlights.length === 0) continue;
+
+                // Find all "STN HH:MM(+1)" pairs on this line
+                const stnTimes = [...line.matchAll(stnTimeRegex)]
+                    .map(m => ({ stn: m[1], time: m[2] }))
+                    .filter(p => !NON_AIRPORTS.has(p.stn));
+
+                if (stnTimes.length < 2) continue;
+
+                if (!sectorsByDay[currentDay]) sectorsByDay[currentDay] = [];
+
+                if (rawFlights.length === 1) {
+                    sectorsByDay[currentDay].push({
+                        flt: rawFlights[0],
+                        depStn: stnTimes[0].stn,
+                        dep: stnTimes[0].time,
+                        arrStn: stnTimes[1].stn,
+                        arr: stnTimes[1].time
+                    });
+                } else if (rawFlights.length === 2 && stnTimes.length >= 4) {
+                    // Handle both [dep1, arr1, dep2, arr2] and column-grouped [dep1, dep2, arr1, arr2]
+                    const isColumnGrouped = (stnTimes[1].stn === stnTimes[2].stn && stnTimes[0].stn === stnTimes[3].stn);
+                    if (isColumnGrouped) {
+                        sectorsByDay[currentDay].push({
+                            flt: rawFlights[0],
+                            depStn: stnTimes[0].stn,
+                            dep: stnTimes[0].time,
+                            arrStn: stnTimes[2].stn,
+                            arr: stnTimes[2].time
+                        });
+                        sectorsByDay[currentDay].push({
+                            flt: rawFlights[1],
+                            depStn: stnTimes[1].stn,
+                            dep: stnTimes[1].time,
+                            arrStn: stnTimes[3].stn,
+                            arr: stnTimes[3].time
+                        });
+                    } else {
+                        sectorsByDay[currentDay].push({
+                            flt: rawFlights[0],
+                            depStn: stnTimes[0].stn,
+                            dep: stnTimes[0].time,
+                            arrStn: stnTimes[1].stn,
+                            arr: stnTimes[1].time
+                        });
+                        sectorsByDay[currentDay].push({
+                            flt: rawFlights[1],
+                            depStn: stnTimes[2].stn,
+                            dep: stnTimes[2].time,
+                            arrStn: stnTimes[3].stn,
+                            arr: stnTimes[3].time
+                        });
+                    }
+                } else {
+                    // General multi-sector pairing
+                    for (let i = 0; i < rawFlights.length && (i * 2 + 1) < stnTimes.length; i++) {
+                        sectorsByDay[currentDay].push({
+                            flt: rawFlights[i],
+                            depStn: stnTimes[i * 2].stn,
+                            dep: stnTimes[i * 2].time,
+                            arrStn: stnTimes[i * 2 + 1].stn,
+                            arr: stnTimes[i * 2 + 1].time
+                        });
+                    }
+                }
+            }
+
+            const flightDays = Object.keys(sectorsByDay).map(Number).sort((a, b) => a - b);
+            if (flightDays.length === 0) return null;
+
+            // Infer home base if not present in header (most frequent starting/ending station)
+            if (!homeBase) {
+                const counts = {};
+                for (const d of flightDays) {
+                    for (const s of sectorsByDay[d]) {
+                        counts[s.depStn] = (counts[s.depStn] || 0) + 1;
+                        counts[s.arrStn] = (counts[s.arrStn] || 0) + 1;
+                    }
+                }
+                homeBase = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'KUL';
+            }
+
+            // 4. Classify each flying day (turnaround / outbound / return) and fill layover days
+            const events = {};
+            for (const day of flightDays) {
+                const sectors = sectorsByDay[day];
+                const first = sectors[0];
+                const last = sectors[sectors.length - 1];
+
+                let type = 'turnaround';
+                let outCode = first.arrStn !== homeBase ? first.arrStn : first.depStn;
+
+                if (first.depStn === homeBase && last.arrStn === homeBase) {
+                    type = 'turnaround';
+                    const dest = sectors.find(s => s.arrStn !== homeBase);
+                    outCode = dest ? dest.arrStn : first.arrStn;
+                } else if (first.depStn === homeBase && last.arrStn !== homeBase) {
+                    type = 'outbound';
+                    outCode = last.arrStn;
+                } else if (first.depStn !== homeBase && last.arrStn === homeBase) {
+                    type = 'return';
+                    outCode = first.depStn;
+                } else {
+                    type = 'outbound';
+                    outCode = last.arrStn;
+                }
+
+                events[day] = {
+                    type,
+                    code: outCode,
+                    city: AIRPORT_CITIES[outCode] || outCode,
+                    sectors: sectors.map(s => ({
+                        flt: s.flt,
+                        depStn: s.depStn,
+                        dep: s.dep,
+                        arrStn: s.arrStn,
+                        arr: s.arr
+                    }))
+                };
+            }
+
+            // Fill in-between "Away / Layover" days between outbound and return flights
+            let activeAway = null;
+            const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+            for (let d = 1; d <= daysInMonth; d++) {
+                const ev = events[d];
+                if (ev) {
+                    if (ev.type === 'outbound') {
+                        activeAway = { code: ev.code, city: ev.city };
+                    } else if (ev.type === 'return' || ev.type === 'turnaround') {
+                        activeAway = null;
+                    }
+                } else if (activeAway) {
+                    events[d] = {
+                        type: 'layover',
+                        code: activeAway.code,
+                        city: activeAway.city,
+                        sectors: []
+                    };
+                }
+            }
+
+            return { year, monthIndex, crewName, homeBase, events };
+        }
+
+        // =====================================================================
+        // TIMEZONE CONVERSION (LOCAL AIRPORT TIMES WITH DST SUPPORT)
+        // =====================================================================
+        function getTimeZoneOffsetMinutes(utcDate, timeZone) {
+            const dtf = new Intl.DateTimeFormat('en-US', {
+                timeZone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hourCycle: 'h23'
+            });
+            const parts = {};
+            for (const p of dtf.formatToParts(utcDate)) {
+                if (p.type !== 'literal') parts[p.type] = parseInt(p.value, 10);
+            }
+            const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+            return Math.round((asUtc - utcDate.getTime()) / 60000);
+        }
+
+        function convertBaseTimeToAirportLocal(year, monthIndex, day, timeStr, baseTz, targetTz) {
+            if (!timeStr || !baseTz || !targetTz || baseTz === targetTz) return timeStr;
+            const match = String(timeStr).match(/^(\d{2}):(\d{2})(?:\(([+-]\d+)\))?$/);
+            if (!match) return timeStr;
+
+            try {
+                const hh = parseInt(match[1], 10);
+                const mm = parseInt(match[2], 10);
+                const rawDayDelta = match[3] ? parseInt(match[3], 10) : 0;
+
+                const wallGuessUtc = Date.UTC(year, monthIndex, day + rawDayDelta, hh, mm, 0);
+                let baseOffset = getTimeZoneOffsetMinutes(new Date(wallGuessUtc), baseTz);
+                let exactUtcMs = wallGuessUtc - baseOffset * 60000;
+
+                // Refine once in case the date sits on a DST boundary
+                const refinedOffset = getTimeZoneOffsetMinutes(new Date(exactUtcMs), baseTz);
+                if (refinedOffset !== baseOffset) {
+                    exactUtcMs = wallGuessUtc - refinedOffset * 60000;
+                }
+
+                const dtf = new Intl.DateTimeFormat('en-US', {
+                    timeZone: targetTz,
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hourCycle: 'h23'
+                });
+                const parts = {};
+                for (const p of dtf.formatToParts(new Date(exactUtcMs))) {
+                    if (p.type !== 'literal') parts[p.type] = parseInt(p.value, 10);
+                }
+
+                const localDayUtc = Date.UTC(parts.year, parts.month - 1, parts.day);
+                const dutyDayUtc = Date.UTC(year, monthIndex, day);
+                const localDayDiff = Math.round((localDayUtc - dutyDayUtc) / 86400000);
+
+                const localHH = String(parts.hour).padStart(2, '0');
+                const localMM = String(parts.minute).padStart(2, '0');
+                const suffix = localDayDiff > 0 ? `(+${localDayDiff})` : localDayDiff < 0 ? `(${localDayDiff})` : '';
+                return `${localHH}:${localMM}${suffix}`;
+            } catch (err) {
+                console.warn('Timezone conversion skipped:', err);
+                return timeStr;
+            }
+        }
+
+        function getFormattedSectorTimes(dayNum, ev, sector, sectorIdx) {
+            if (!state.useLocalTime) {
+                return { dep: sector.dep, arr: sector.arr };
+            }
+
+            const baseCode = state.homeBase || 'KUL';
+            const baseTz = AIRPORT_TIMEZONES[baseCode] || 'Asia/Kuala_Lumpur';
+
+            let depStn = sector.depStn;
+            let arrStn = sector.arrStn;
+            if (!depStn || !arrStn) {
+                if (ev.type === 'outbound') {
+                    depStn = baseCode;
+                    arrStn = ev.code;
+                } else if (ev.type === 'return') {
+                    depStn = ev.code;
+                    arrStn = baseCode;
+                } else if (ev.type === 'turnaround') {
+                    depStn = sectorIdx === 0 ? baseCode : ev.code;
+                    arrStn = sectorIdx === 0 ? ev.code : baseCode;
+                }
+            }
+
+            const depTz = AIRPORT_TIMEZONES[depStn] || baseTz;
+            const arrTz = AIRPORT_TIMEZONES[arrStn] || baseTz;
+
+            return {
+                dep: convertBaseTimeToAirportLocal(state.year, state.monthIndex, dayNum, sector.dep, baseTz, depTz),
+                arr: convertBaseTimeToAirportLocal(state.year, state.monthIndex, dayNum, sector.arr, baseTz, arrTz)
+            };
+        }
+
+        // Formats "02:37(+1)" as compact "02:37⁺¹" so day-offset indicators never cause overflow
+        function formatTimeCompactHtml(timeStr) {
+            if (!timeStr) return '';
+            const match = String(timeStr).match(/^(\d{2}:\d{2})(?:\(([+-]\d+)\))?$/);
+            if (!match) return timeStr;
+            if (match[2]) {
+                return `${match[1]}<sup class="text-[0.78em] font-bold leading-none ml-[0.5px]">${match[2]}</sup>`;
+            }
+            return match[1];
+        }
+
+        // =====================================================================
+        // CALENDAR RENDERING & LAYOUT CONTROLS
+        // =====================================================================
+        function renderCalendar() {
+            try {
+                const isA4 = state.paperSize === 'a4';
+                const isPortrait = state.orientation === 'portrait';
+
+                // 1. Update Month, Year & Crew Header
+                const monthEl = document.getElementById('cal-month-title');
+                const yearEl = document.getElementById('cal-year-title');
+                const crewEl = document.getElementById('cal-crew-subtitle');
+
+                if (monthEl) {
+                    monthEl.textContent = MONTH_NAMES[state.monthIndex] || 'MONTH';
+                    monthEl.className = isA4
+                        ? 'text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 leading-none'
+                        : 'text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 leading-none';
+                }
+                if (yearEl) {
+                    yearEl.textContent = String(state.year);
+                    yearEl.className = isA4
+                        ? 'text-2xl sm:text-3xl font-light text-slate-400 leading-none'
+                        : 'text-xl sm:text-2xl font-light text-slate-400 leading-none';
+                }
+                if (crewEl) {
+                    const baseLabel = state.homeBase ? `Base: ${state.homeBase}` : '';
+                    if (state.crewName && baseLabel) {
+                        crewEl.textContent = `${state.crewName} • ${baseLabel}`;
+                    } else if (state.crewName) {
+                        crewEl.textContent = state.crewName;
+                    } else if (baseLabel) {
+                        crewEl.textContent = baseLabel;
+                    } else {
+                        crewEl.textContent = 'Upload Roster PDF / Excel';
+                    }
+                }
+
+                // 2. Render Weekday Headers
+                const weekdays = state.startOnMonday
+                    ? ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
+                    : ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+                const headerContainer = document.getElementById('weekday-headers');
+                if (headerContainer) {
+                    headerContainer.innerHTML = weekdays.map(day => {
+                        const isWeekend = day === 'SAT' || day === 'SUN';
+                        return `<div class="text-center ${isA4 ? 'text-xs' : 'text-[10px] sm:text-[11px]'} font-bold tracking-wider py-1 rounded-md ${isWeekend ? 'text-rose-600 bg-rose-50/70' : 'text-slate-500 bg-slate-100/80'}">${day}</div>`;
+                    }).join('');
+                }
+
+                // 3. Build Calendar Cells
+                const firstDayOfWeek = new Date(state.year, state.monthIndex, 1).getDay(); // 0 = Sun ... 6 = Sat
+                const leadingBlanks = state.startOnMonday ? (firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1) : firstDayOfWeek;
+                const daysInMonth = new Date(state.year, state.monthIndex + 1, 0).getDate();
+                const totalCells = leadingBlanks + daysInMonth > 35 ? 42 : 35;
+
+                const gridEl = document.getElementById('calendar-grid');
+                if (!gridEl) return;
+
+                const destinationMap = new Map();
+                let cellsHtml = '';
+
+                for (let idx = 0; idx < totalCells; idx++) {
+                    const dayNum = idx - leadingBlanks + 1;
+                    if (dayNum < 1 || dayNum > daysInMonth) {
+                        cellsHtml += `<div class="rounded-lg bg-slate-50/50 border border-slate-100/80"></div>`;
+                        continue;
+                    }
+
+                    const ev = state.events[dayNum];
+                    const dayOfWeek = new Date(state.year, state.monthIndex, dayNum).getDay();
+                    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+
+                    let cardClasses = 'bg-white border-slate-200/80';
+                    let badgeHtml = '';
+                    let destHtml = '';
+                    let detailsHtml = '';
+
+                    if (ev) {
+                        if (ev.code) {
+                            destinationMap.set(ev.code, ev.city || AIRPORT_CITIES[ev.code] || ev.code);
+                        }
+
+                        if (ev.type === 'turnaround') {
+                            cardClasses = 'bg-sky-50/90 border-sky-200';
+                            badgeHtml = `<span class="px-1.5 py-0.5 rounded bg-sky-600 text-white ${isA4 ? 'text-[10px]' : 'text-[8px]'} font-bold tracking-wide leading-none">${ev.code}</span>`;
+                        } else if (ev.type === 'outbound') {
+                            cardClasses = 'bg-blue-50/90 border-blue-200';
+                            badgeHtml = `<span class="px-1.5 py-0.5 rounded bg-blue-900 text-white ${isA4 ? 'text-[10px]' : 'text-[8px]'} font-bold tracking-wide leading-none">→ ${ev.code}</span>`;
+                        } else if (ev.type === 'layover') {
+                            cardClasses = 'bg-amber-50/90 border-amber-200';
+                            badgeHtml = `<span class="px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 ${isA4 ? 'text-[10px]' : 'text-[8px]'} font-bold tracking-wide leading-none">AWAY</span>`;
+                        } else if (ev.type === 'return') {
+                            cardClasses = 'bg-emerald-50/90 border-emerald-200';
+                            badgeHtml = `<span class="px-1.5 py-0.5 rounded bg-emerald-600 text-white ${isA4 ? 'text-[10px]' : 'text-[8px]'} font-bold tracking-wide leading-none">HOME</span>`;
+                        }
+
+                        const cityLabel = ev.type === 'return'
+                            ? `From ${ev.city || ev.code}`
+                            : (ev.city || ev.code);
+
+                        destHtml = `<div class="${isA4 ? 'text-xs' : 'text-[9.5px] sm:text-[10.5px]'} font-bold text-slate-900 leading-tight truncate mt-0.5">${cityLabel}</div>`;
+
+                        if (ev.type === 'layover') {
+                            detailsHtml = `<div class="${isA4 ? 'text-[10px]' : 'text-[8px]'} font-medium text-amber-800/80 mt-0.5 truncate">${ev.code} Layover</div>`;
+                        } else if (state.showFlightNumbers && ev.sectors && ev.sectors.length > 0) {
+                            const hasSingleSector = ev.sectors.length === 1;
+                            if (isA4) {
+                                detailsHtml = `
+                                    <div class="mt-1.5 ${isPortrait ? 'space-y-1' : 'space-y-0.5'} tabular-nums">
+                                        ${ev.sectors.map((s, sIdx) => {
+                                            const times = getFormattedSectorTimes(dayNum, ev, s, sIdx);
+                                            const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(times.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(times.arr)}</span>`;
+                                            return isPortrait ? `
+                                                <div class="leading-tight">
+                                                    <div class="text-[10px] font-bold text-slate-900">${s.flt}</div>
+                                                    <div class="text-[9px] font-medium tracking-tight text-slate-700 flex flex-wrap leading-tight">${timeRangeHtml}</div>
+                                                </div>
+                                            ` : `
+                                                <div class="flex flex-wrap items-baseline justify-between gap-x-1 text-[10px] sm:text-[10.5px] leading-tight text-slate-700">
+                                                    <span class="font-bold text-slate-900 shrink-0">${s.flt}</span>
+                                                    <span class="font-medium tracking-tight flex flex-wrap">${timeRangeHtml}</span>
+                                                </div>
+                                            `;
+                                        }).join('')}
+                                    </div>
+                                `;
+                            } else {
+                                detailsHtml = `
+                                    <div class="mt-0.5 ${isPortrait ? 'space-y-0.5' : 'space-y-[1px]'} tabular-nums">
+                                        ${ev.sectors.map((s, sIdx) => {
+                                            const times = getFormattedSectorTimes(dayNum, ev, s, sIdx);
+                                            const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(times.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(times.arr)}</span>`;
+                                            const stackInLandscape = !isPortrait && hasSingleSector && (/[+-]\d/.test(times.dep) || /[+-]\d/.test(times.arr));
+                                            return (isPortrait || stackInLandscape) ? `
+                                                <div class="leading-tight">
+                                                    <div class="text-[7px] font-bold text-slate-900 leading-none">${s.flt}</div>
+                                                    <div class="text-[6.5px] font-medium tracking-tighter text-slate-700 flex flex-wrap leading-[1.15] mt-[1px]">${timeRangeHtml}</div>
+                                                </div>
+                                            ` : `
+                                                <div class="flex flex-wrap items-baseline justify-between gap-x-0.5 text-[7px] sm:text-[7.5px] leading-[1.15] text-slate-700">
+                                                    <span class="font-bold text-slate-900 shrink-0">${s.flt}</span>
+                                                    <span class="font-medium tracking-tighter flex flex-wrap">${timeRangeHtml}</span>
+                                                </div>
+                                            `;
+                                        }).join('')}
+                                    </div>
+                                `;
+                            }
+                        }
+                    }
+
+                    cellsHtml += `
+                        <div class="rounded-lg border ${cardClasses} ${isA4 ? 'p-2' : 'p-1'} flex flex-col justify-between overflow-visible sm:overflow-hidden print:overflow-hidden min-h-0">
+                            <div>
+                                <div class="flex items-center justify-between gap-1">
+                                    <span class="${isA4 ? 'text-sm' : 'text-[11px] sm:text-xs'} font-bold leading-none ${isWeekend ? 'text-rose-600' : 'text-slate-700'}">${dayNum}</span>
+                                    ${badgeHtml}
+                                </div>
+                                ${destHtml}
+                                ${detailsHtml}
+                            </div>
+                        </div>
+                    `;
+                }
+
+                gridEl.style.gridTemplateRows = `repeat(${totalCells / 7}, minmax(0, 1fr))`;
+                gridEl.innerHTML = cellsHtml;
+
+                // 4. Update Footer Legend & Timezone Label
+                const legendEl = document.getElementById('airport-legend');
+                if (legendEl) {
+                    const legendItems = [...destinationMap.entries()]
+                        .map(([code, city]) => (city && city !== code ? `${code} ${city}` : code));
+                    legendEl.textContent = legendItems.length > 0
+                        ? legendItems.join(' • ')
+                        : 'Upload a Roster PDF or Excel file to load flights';
+                }
+
+                const tzFooterEl = document.getElementById('timezone-footer-label');
+                if (tzFooterEl) {
+                    tzFooterEl.textContent = state.useLocalTime
+                        ? 'Local Airport Times'
+                        : `Base Times (${state.homeBase || 'Base'})`;
+                }
+            } catch (err) {
+                console.error('Error rendering calendar:', err);
+            }
+        }
+
+        function applyPaperLayout() {
+            const sheet = document.getElementById('a5-sheet');
+            const pageStyle = document.getElementById('dynamic-page-style');
+            const subtitle = document.getElementById('toolbar-subtitle');
+            const printLabel = document.getElementById('btn-print-label');
+            const printTipSize = document.getElementById('print-tip-size');
+
+            const isA4 = state.paperSize === 'a4';
+            const isPortrait = state.orientation === 'portrait';
+
+            if (sheet) {
+                sheet.classList.remove('paper-a5', 'paper-a4', 'paper-portrait', 'paper-landscape');
+                sheet.classList.add(isA4 ? 'paper-a4' : 'paper-a5', isPortrait ? 'paper-portrait' : 'paper-landscape');
+            }
+
+            const dims = isA4
+                ? (isPortrait ? { w: '210mm', h: '297mm', label: 'A4 (210 × 297 mm)' } : { w: '297mm', h: '210mm', label: 'A4 Landscape (297 × 210 mm)' })
+                : (isPortrait ? { w: '148mm', h: '210mm', label: 'A5 (148 × 210 mm)' } : { w: '210mm', h: '148mm', label: 'A5 Landscape (210 × 148 mm)' });
+
+            if (pageStyle) {
+                pageStyle.textContent = `@page { size: ${dims.w} ${dims.h}; margin: 0; }`;
+            }
+            if (subtitle) {
+                subtitle.textContent = `${dims.label} • Upload Roster PDF / Excel`;
+            }
+            if (printLabel) {
+                printLabel.textContent = `Print / Save ${isA4 ? 'A4' : 'A5'} PDF`;
+            }
+            if (printTipSize) {
+                printTipSize.textContent = dims.label;
+            }
+
+            // Update toggle button active states
+            const activeCls = 'px-2.5 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition cursor-pointer';
+            const inactiveCls = 'px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer';
+
+            const btnA5 = document.getElementById('btn-size-a5');
+            const btnA4 = document.getElementById('btn-size-a4');
+            if (btnA5 && btnA4) {
+                btnA5.className = isA4 ? inactiveCls : activeCls;
+                btnA4.className = isA4 ? activeCls : inactiveCls;
+            }
+
+            const btnPort = document.getElementById('btn-portrait');
+            const btnLand = document.getElementById('btn-landscape');
+            if (btnPort && btnLand) {
+                btnPort.className = isPortrait ? activeCls : inactiveCls;
+                btnLand.className = isPortrait ? inactiveCls : activeCls;
+            }
+        }
+
+        function setPaperSize(size) {
+            state.paperSize = size === 'a4' ? 'a4' : 'a5';
+            applyPaperLayout();
+            saveStateToStorage();
+            renderCalendar();
+        }
+
+        function setOrientation(orientation) {
+            state.orientation = orientation === 'landscape' ? 'landscape' : 'portrait';
+            applyPaperLayout();
+            saveStateToStorage();
+            renderCalendar();
+        }
+
+        function toggleWeekStart() {
+            state.startOnMonday = !state.startOnMonday;
+            const btn = document.getElementById('btn-weekstart');
+            if (btn) {
+                btn.textContent = state.startOnMonday ? 'Week: Mon–Sun' : 'Week: Sun–Sat';
+            }
+            saveStateToStorage();
+            renderCalendar();
+        }
+
+        function toggleFlightNumbers() {
+            state.showFlightNumbers = !state.showFlightNumbers;
+            const btn = document.getElementById('btn-fltnum');
+            if (btn) {
+                btn.textContent = state.showFlightNumbers ? 'Times & Flt #: On' : 'Times & Flt #: Off';
+            }
+            saveStateToStorage();
+            renderCalendar();
+        }
+
+        function toggleTimezoneMode() {
+            state.useLocalTime = !state.useLocalTime;
+            const btn = document.getElementById('btn-timezone');
+            if (btn) {
+                btn.textContent = state.useLocalTime ? 'Time: Local' : 'Time: Base';
+            }
+            saveStateToStorage();
+            renderCalendar();
+        }
+
+        function printCalendar() {
+            window.print();
+        }
+
+        // Initialize app on load
+        window.addEventListener('DOMContentLoaded', () => {
+            loadStateFromStorage();
+
+            const weekBtn = document.getElementById('btn-weekstart');
+            if (weekBtn) weekBtn.textContent = state.startOnMonday ? 'Week: Mon–Sun' : 'Week: Sun–Sat';
+
+            const fltBtn = document.getElementById('btn-fltnum');
+            if (fltBtn) fltBtn.textContent = state.showFlightNumbers ? 'Times & Flt #: On' : 'Times & Flt #: Off';
+
+            const tzBtn = document.getElementById('btn-timezone');
+            if (tzBtn) tzBtn.textContent = state.useLocalTime ? 'Time: Local' : 'Time: Base';
+
+            applyPaperLayout();
+            renderCalendar();
+            initPWA();
+        });
+    </script>
+</body>
+</html>
