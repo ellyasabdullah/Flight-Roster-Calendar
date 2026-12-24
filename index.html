@@ -46,7 +46,7 @@
         .a5-sheet {
             box-sizing: border-box;
             background: #ffffff;
-            box-shadow: 0 20px 45px -12px rgba(58, 61, 50, 0.16), 0 0 0 1px rgba(107, 112, 92, 0.12);
+            box-shadow: 0 12px 30px -8px rgba(58, 61, 50, 0.22), 0 0 0 1px rgba(107, 112, 92, 0.14);
             transition: all 0.25s ease;
             overflow: hidden;
             display: flex;
@@ -149,148 +149,130 @@
         }
     </style>
 </head>
-<body class="bg-[#F6F2EC] text-[#3A3D32] min-h-screen flex flex-col items-center py-4 px-3 sm:py-6 sm:px-6">
+<body class="bg-[#DDBEA9] text-[#3A3D32] min-h-screen flex flex-col items-center pb-8">
 
-    <!-- Top Control Toolbar (Hidden when Printing) -->
-    <header class="no-print w-full max-w-5xl bg-white/95 backdrop-blur border border-[#DDBEA9]/70 rounded-2xl shadow-sm p-3 sm:p-4 mb-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <!-- App Brand & Network Status -->
-        <div class="flex items-center gap-3">
-            <button type="button" onclick="downloadPWAIcons()" title="Click to download PWA icons (icon-192.png & icon-512.png)" class="w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow-md ring-1 ring-[#6B705C]/20 hover:scale-105 active:scale-95 transition cursor-pointer p-0 border-0 bg-transparent" aria-label="Download PWA App Icons">
-                <svg id="app-brand-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="w-full h-full block">
-                    <defs>
-                        <clipPath id="iconClip">
-                            <rect x="0" y="0" width="512" height="512" rx="112"/>
-                        </clipPath>
-                    </defs>
+    <!-- Hidden SVG Template for Favicon & PWA PNG Icon Export -->
+    <svg id="app-brand-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="hidden" aria-hidden="true">
+        <defs>
+            <clipPath id="iconClip">
+                <rect x="0" y="0" width="512" height="512" rx="112"/>
+            </clipPath>
+        </defs>
+        <g clip-path="url(#iconClip)">
+            <rect width="512" height="512" fill="#6B705C"/>
+            <circle cx="448" cy="448" r="240" fill="#5D6250"/>
+            <g transform="rotate(-5 246 270)">
+                <rect x="108" y="138" width="276" height="264" rx="28" fill="#FFFDF9"/>
+                <path d="M108 166 C108 150.5 120.5 138 136 138 H356 C371.5 138 384 150.5 384 166 V196 H108 Z" fill="#FFE8D6"/>
+                <rect x="134" y="218" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="194" y="218" width="44" height="36" rx="10" fill="#A5A58D"/>
+                <rect x="254" y="218" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="314" y="218" width="44" height="36" rx="10" fill="#DDBEA9"/>
+                <rect x="134" y="272" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="194" y="272" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="254" y="272" width="44" height="36" rx="10" fill="#6B705C"/>
+                <rect x="314" y="272" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="134" y="326" width="44" height="36" rx="10" fill="#CB997E"/>
+                <rect x="194" y="326" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="254" y="326" width="44" height="36" rx="10" fill="#EFECE6"/>
+                <rect x="314" y="326" width="44" height="36" rx="10" fill="#A5A58D"/>
+            </g>
+            <circle cx="242" cy="134" r="28" fill="#CB997E"/>
+            <circle cx="242" cy="134" r="13" fill="#FFE8D6"/>
+            <path d="M 96 314 C 66 376, 188 410, 336 212" fill="none" stroke="#6B705C" stroke-width="28" stroke-linecap="round"/>
+            <path d="M 96 314 C 66 376, 188 410, 336 212" fill="none" stroke="#CB997E" stroke-width="16" stroke-linecap="round"/>
+            <g transform="translate(384 166) rotate(-40) scale(1.15)">
+                <path d="M 52 0 C 52 -7, 42 -11, 28 -11 L 8 -11 L -18 -54 L -32 -54 L -16 -11 L -38 -11 L -50 -26 L -60 -26 L -52 0 L -60 26 L -50 26 L -38 11 L -16 11 L -32 54 L -18 54 L 8 11 L 28 11 C 42 11, 52 7, 52 0 Z" fill="#FFFDF9" stroke="#6B705C" stroke-width="14" stroke-linejoin="round" paint-order="stroke"/>
+            </g>
+        </g>
+    </svg>
 
-                    <g clip-path="url(#iconClip)">
-                        <!-- Flat Olive Background with Subtle Geometric Accent -->
-                        <rect width="512" height="512" fill="#6B705C"/>
-                        <circle cx="448" cy="448" r="240" fill="#5D6250"/>
+    <!-- Hidden File Input for Roster PDF / Excel -->
+    <input id="roster-file-input" type="file" accept=".pdf,.xlsx,.xls,.csv,application/pdf" class="hidden" onchange="handleRosterUpload(event)">
 
-                        <!-- Minimal Flat Fridge Calendar -->
-                        <g transform="rotate(-5 246 270)">
-                            <!-- Calendar Sheet -->
-                            <rect x="108" y="138" width="276" height="264" rx="28" fill="#FFFDF9"/>
-                            <!-- Soft Peach Top Header -->
-                            <path d="M108 166 C108 150.5 120.5 138 136 138 H356 C371.5 138 384 150.5 384 166 V196 H108 Z" fill="#FFE8D6"/>
-
-                            <!-- Minimal Color-Coded Duty Tiles -->
-                            <!-- Row 1 -->
-                            <rect x="134" y="218" width="44" height="36" rx="10" fill="#EFECE6"/>
-                            <rect x="194" y="218" width="44" height="36" rx="10" fill="#A5A58D"/>
-                            <rect x="254" y="218" width="44" height="36" rx="10" fill="#EFECE6"/>
-                            <rect x="314" y="218" width="44" height="36" rx="10" fill="#DDBEA9"/>
-                            <!-- Row 2 -->
-                            <rect x="134" y="272" width="44" height="36" rx="10" fill="#EFECE6"/>
-                            <rect x="194" y="272" width="44" height="36" rx="10" fill="#EFECE6"/>
-                            <rect x="254" y="272" width="44" height="36" rx="10" fill="#6B705C"/>
-                            <rect x="314" y="272" width="44" height="36" rx="10" fill="#EFECE6"/>
-                            <!-- Row 3 -->
-                            <rect x="134" y="326" width="44" height="36" rx="10" fill="#CB997E"/>
-                            <rect x="194" y="326" width="44" height="36" rx="10" fill="#EFECE6"/>
-                            <rect x="254" y="326" width="44" height="36" rx="10" fill="#EFECE6"/>
-                            <rect x="314" y="326" width="44" height="36" rx="10" fill="#A5A58D"/>
-                        </g>
-
-                        <!-- Simple Flat Fridge Magnet Pin -->
-                        <circle cx="242" cy="134" r="28" fill="#CB997E"/>
-                        <circle cx="242" cy="134" r="13" fill="#FFE8D6"/>
-
-                        <!-- Sweeping Vector Flight Path -->
-                        <path d="M 96 314 C 66 376, 188 410, 336 212" fill="none" stroke="#6B705C" stroke-width="28" stroke-linecap="round"/>
-                        <path d="M 96 314 C 66 376, 188 410, 336 212" fill="none" stroke="#CB997E" stroke-width="16" stroke-linecap="round"/>
-
-                        <!-- Crisp Flat Vector Airplane Silhouette -->
-                        <g transform="translate(384 166) rotate(-40) scale(1.15)">
-                            <path d="M 52 0 C 52 -7, 42 -11, 28 -11 L 8 -11 L -18 -54 L -32 -54 L -16 -11 L -38 -11 L -50 -26 L -60 -26 L -52 0 L -60 26 L -50 26 L -38 11 L -16 11 L -32 54 L -18 54 L 8 11 L 28 11 C 42 11, 52 7, 52 0 Z" fill="#FFFDF9" stroke="#6B705C" stroke-width="14" stroke-linejoin="round" paint-order="stroke"/>
-                        </g>
-                    </g>
-                </svg>
-            </button>
-            <div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <h1 class="text-sm sm:text-base font-bold text-[#3A3D32] leading-tight">MH Flight Roster Calendar</h1>
-                    <span id="pwa-network-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F2F2EC] text-[#6B705C] border border-[#B7B7A4]">
-                        <span class="w-1.5 h-1.5 rounded-full bg-[#6B705C]"></span>
-                        Offline Ready
-                    </span>
+    <!-- Full-Width Olive Top Navigation Bar (Uniform with MH Flight Details PWA) -->
+    <header class="no-print w-full bg-[#6B705C] text-[#FFFDF9] shadow-sm sticky top-0 z-30">
+        <div class="w-full max-w-5xl mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+            <!-- Left: MH Badge & App Title -->
+            <div class="flex items-center gap-2.5 min-w-0">
+                <button type="button" onclick="downloadPWAIcons()" title="Click to download PWA icons (icon-192.png & icon-512.png)" class="w-9 h-9 rounded-lg bg-[#7F8470] border border-[#9DA28E] text-[#FFFDF9] font-extrabold text-sm tracking-tight flex items-center justify-center shrink-0 hover:bg-[#8C917D] active:scale-95 transition cursor-pointer" aria-label="MH Badge - Download PWA Icons">
+                    MH
+                </button>
+                <div class="min-w-0">
+                    <h1 class="text-sm sm:text-base font-bold text-[#FFFDF9] leading-tight truncate">Flight Roster Calendar</h1>
                 </div>
             </div>
-        </div>
 
-        <!-- Customization Controls -->
-        <div class="flex flex-col lg:items-end gap-2">
-            <!-- Hidden File Input for Roster PDF / Excel -->
-            <input id="roster-file-input" type="file" accept=".pdf,.xlsx,.xls,.csv,application/pdf" class="hidden" onchange="handleRosterUpload(event)">
-
-            <!-- Row 1: Primary Actions (Upload & Print) -->
-            <div class="flex flex-wrap items-center gap-2">
-                <!-- Upload Roster Button -->
-                <button type="button" onclick="document.getElementById('roster-file-input').click()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#6B705C] hover:bg-[#585C4B] text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
-                    </svg>
-                    Upload Roster
+            <!-- Right: Primary Action Buttons -->
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button type="button" onclick="document.getElementById('roster-file-input').click()" class="px-3 sm:px-3.5 py-2 rounded-lg bg-[#CB997E] hover:bg-[#BE896D] text-[#2C2F24] text-xs sm:text-sm font-bold shadow-sm transition cursor-pointer whitespace-nowrap">
+                    Upload PDF
                 </button>
-
-                <!-- Print Button -->
-                <button type="button" onclick="printCalendar()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#CB997E] hover:bg-[#B88569] text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
-                    </svg>
-                    <span id="btn-print-label">Print A5</span>
+                <button type="button" onclick="printCalendar()" class="px-3 sm:px-3.5 py-2 rounded-lg bg-[#7F8470]/80 hover:bg-[#8C917D] text-[#FFFDF9] border border-[#9DA28E] text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap">
+                    <span id="btn-print-label">Print</span>
                 </button>
-            </div>
-
-            <!-- Row 2: Calendar Options (Paper Size, Times, Timezone) -->
-            <div class="flex flex-wrap items-center gap-2">
-                <!-- Paper Size Toggle (A4 / A5 / A6) -->
-                <div class="inline-flex rounded-xl bg-[#EFECE6] p-1 text-xs font-medium">
-                    <button id="btn-size-a4" type="button" onclick="setPaperSize('a4')" class="px-2.5 py-1.5 rounded-lg text-[#6B705C] hover:text-[#3A3D32] transition cursor-pointer">
-                        A4
-                    </button>
-                    <button id="btn-size-a5" type="button" onclick="setPaperSize('a5')" class="px-2.5 py-1.5 rounded-lg bg-white text-[#3A3D32] shadow-sm transition cursor-pointer">
-                        A5
-                    </button>
-                    <button id="btn-size-a6" type="button" onclick="setPaperSize('a6')" class="px-2.5 py-1.5 rounded-lg text-[#6B705C] hover:text-[#3A3D32] transition cursor-pointer">
-                        A6
-                    </button>
-                </div>
-
-                <!-- Simplified Flight Times & Numbers Toggle -->
-                <button id="btn-fltnum" type="button" onclick="toggleFlightNumbers()" class="px-3 py-2 rounded-xl bg-[#FFE8D6] text-[#5C493A] border border-[#DDBEA9] text-xs font-semibold transition cursor-pointer">
-                    Times: On
-                </button>
-
-                <!-- Simplified Timezone Toggle (Local / Base) -->
-                <div class="inline-flex rounded-xl bg-[#EFECE6] p-1 text-xs font-medium">
-                    <button id="btn-tz-local" type="button" onclick="setTimezoneMode(true)" class="px-2.5 py-1.5 rounded-lg bg-white text-[#3A3D32] shadow-sm transition cursor-pointer">
-                        Local
-                    </button>
-                    <button id="btn-tz-base" type="button" onclick="setTimezoneMode(false)" class="px-2.5 py-1.5 rounded-lg text-[#6B705C] hover:text-[#3A3D32] transition cursor-pointer">
-                        Base
-                    </button>
-                </div>
             </div>
         </div>
     </header>
 
-    <!-- Status Notification Banner (Hidden when Printing) -->
-    <div id="status-banner" class="no-print hidden w-full max-w-5xl mb-4 rounded-xl border px-4 py-2.5 text-xs sm:text-sm font-medium flex items-center justify-between gap-3">
-        <span id="status-message"></span>
-        <button type="button" onclick="hideStatus()" class="text-current opacity-70 hover:opacity-100 font-bold px-1.5 cursor-pointer" aria-label="Dismiss">&times;</button>
+    <!-- Main Controls Container (Dropzone + Pill Options) -->
+    <div class="no-print w-full max-w-5xl px-3 sm:px-5 pt-3.5 pb-3 flex flex-col items-center gap-3">
+        <!-- Dashed Peach Drop Zone Banner -->
+        <div id="drop-zone"
+             onclick="document.getElementById('roster-file-input').click()"
+             ondragover="handleDragOver(event)"
+             ondragleave="handleDragLeave(event)"
+             ondrop="handleDrop(event)"
+             class="w-full max-w-2xl bg-[#FFE8D6] hover:bg-[#FDE0C9] border-2 border-dashed border-[#A5A58D] rounded-xl px-4 py-3 text-center cursor-pointer transition">
+            <p class="text-xs sm:text-sm font-medium text-[#3A3D32]">
+                Drop your <strong class="font-bold text-[#5C493A]">MH Roster PDF / Excel</strong> here, or tap to upload.
+            </p>
+            <p id="drop-zone-subtext" class="text-[11px] sm:text-xs text-[#6B705C] mt-1">
+                Saved offline on this device • Landscape print ready.
+            </p>
+        </div>
+
+        <!-- Status Notification Banner (Appears on Upload / Error) -->
+        <div id="status-banner" class="hidden w-full max-w-2xl rounded-xl border px-4 py-2 text-xs sm:text-sm font-medium flex items-center justify-between gap-3">
+            <span id="status-message"></span>
+            <button type="button" onclick="hideStatus()" class="text-current opacity-70 hover:opacity-100 font-bold px-1.5 cursor-pointer" aria-label="Dismiss">&times;</button>
+        </div>
+
+        <!-- Uniform Cream Pill Controls Row -->
+        <div class="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
+            <!-- Paper Size Pill Dropdown -->
+            <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#FFE8D6] border border-[#B7B7A4] shadow-xs text-xs sm:text-sm text-[#3A3D32]">
+                <label for="paper-size-select" class="font-medium text-[#5C493A]">Paper</label>
+                <select id="paper-size-select" onchange="setPaperSize(this.value)" class="bg-[#DDBEA9]/70 hover:bg-[#DDBEA9] text-[#3A3D32] font-semibold text-xs sm:text-sm rounded-full px-2.5 py-0.5 border-0 focus:outline-none focus:ring-2 focus:ring-[#6B705C] cursor-pointer">
+                    <option value="a4">A4 — Landscape</option>
+                    <option value="a5" selected>A5 — Landscape</option>
+                    <option value="a6">A6 — Landscape</option>
+                </select>
+            </div>
+
+            <!-- Show Times Checkbox Pill -->
+            <label class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFE8D6] hover:bg-[#FDE0C9] border border-[#B7B7A4] shadow-xs text-xs sm:text-sm font-medium text-[#3A3D32] cursor-pointer select-none">
+                <input id="chk-show-times" type="checkbox" checked onchange="toggleFlightNumbers()" class="w-4 h-4 rounded accent-[#6B705C] cursor-pointer">
+                <span>Show Times</span>
+            </label>
+
+            <!-- Local Timezone Checkbox Pill -->
+            <label class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFE8D6] hover:bg-[#FDE0C9] border border-[#B7B7A4] shadow-xs text-xs sm:text-sm font-medium text-[#3A3D32] cursor-pointer select-none">
+                <input id="chk-local-time" type="checkbox" checked onchange="setTimezoneMode(this.checked)" class="w-4 h-4 rounded accent-[#6B705C] cursor-pointer">
+                <span>Local Time</span>
+            </label>
+        </div>
     </div>
 
     <!-- Main Printable Sheet (A4, A5 or A6 Landscape) -->
-    <main class="print-wrapper w-full flex justify-center">
-        <section id="a5-sheet" class="a5-sheet paper-a5 paper-landscape rounded-2xl p-3.5 sm:p-4">
+    <main class="print-wrapper w-full px-3 sm:px-5 flex justify-center">
+        <section id="a5-sheet" class="a5-sheet paper-a5 paper-landscape rounded-xl p-3.5 sm:p-4">
 
             <!-- Calendar Header -->
             <div class="flex items-end justify-between border-b-2 border-[#6B705C] pb-2 mb-2 shrink-0 gap-2">
                 <div>
                     <div class="flex items-baseline gap-2">
-                        <h2 id="cal-month-title" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#3A3D32] leading-none">MONTH</h2>
+                        <h2 id="cal-month-title" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#6B705C] leading-none">MONTH</h2>
                         <span id="cal-year-title" class="text-xl sm:text-2xl font-light text-[#A5A58D] leading-none">2026</span>
                     </div>
                     <p id="cal-crew-subtitle" class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-[#6B705C] mt-1 empty:hidden"></p>
@@ -329,8 +311,8 @@
     </main>
 
     <!-- Helpful Print Tip (Hidden when Printing) -->
-    <p class="no-print mt-4 text-xs text-[#6B705C] text-center max-w-xl">
-        Tip: Upload a monthly Roster Report PDF or Excel file above (or share directly from Android) — your roster is saved offline on this device. When printing, select <strong id="print-tip-size">A5 Landscape (210 × 148 mm)</strong>, scale <strong>100%</strong>, margins <strong>None</strong>, and enable <strong>Background graphics</strong>.
+    <p class="no-print mt-4 px-4 text-xs text-[#5C493A] text-center max-w-xl">
+        Print tip: Select <strong id="print-tip-size">A5 Landscape (210 × 148 mm)</strong>, scale <strong>100%</strong>, margins <strong>None</strong>, and enable <strong>Background graphics</strong>.
     </p>
 
     <script>
@@ -488,14 +470,31 @@
         }
 
         function updateNetworkBadge() {
-            const badge = document.getElementById('pwa-network-badge');
-            if (!badge) return;
-            if (navigator.onLine) {
-                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F2F2EC] text-[#6B705C] border border-[#B7B7A4]';
-                badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-[#6B705C]"></span>Offline Ready';
-            } else {
-                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFE8D6] text-[#6B4E3D] border border-[#DDBEA9]';
-                badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-[#CB997E]"></span>Offline Mode';
+            const subEl = document.getElementById('drop-zone-subtext');
+            if (!subEl) return;
+            const tzText = state.useLocalTime ? 'Local airport times' : `Base time (${state.homeBase || 'KUL'})`;
+            const netText = navigator.onLine ? 'Saved offline on this device' : 'Offline mode active';
+            subEl.textContent = `${netText} • ${tzText}.`;
+        }
+
+        function handleDragOver(event) {
+            event.preventDefault();
+            const dz = document.getElementById('drop-zone');
+            if (dz) dz.classList.add('bg-[#FBD6BA]', 'border-[#6B705C]');
+        }
+
+        function handleDragLeave(event) {
+            event.preventDefault();
+            const dz = document.getElementById('drop-zone');
+            if (dz) dz.classList.remove('bg-[#FBD6BA]', 'border-[#6B705C]');
+        }
+
+        async function handleDrop(event) {
+            event.preventDefault();
+            handleDragLeave(event);
+            const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+            if (file) {
+                await processRosterFile(file);
             }
         }
 
@@ -1283,10 +1282,10 @@
             if (monthEl) {
                 monthEl.textContent = MONTH_NAMES[state.monthIndex] || 'MONTH';
                 monthEl.className = isA4
-                    ? 'text-3xl sm:text-4xl font-extrabold tracking-tight text-[#3A3D32] leading-none'
+                    ? 'text-3xl sm:text-4xl font-extrabold tracking-tight text-[#6B705C] leading-none'
                     : isA6
-                        ? 'text-lg sm:text-xl font-extrabold tracking-tight text-[#3A3D32] leading-none'
-                        : 'text-2xl sm:text-3xl font-extrabold tracking-tight text-[#3A3D32] leading-none';
+                        ? 'text-lg sm:text-xl font-extrabold tracking-tight text-[#6B705C] leading-none'
+                        : 'text-2xl sm:text-3xl font-extrabold tracking-tight text-[#6B705C] leading-none';
             }
             if (yearEl) {
                 yearEl.textContent = String(state.year);
@@ -1312,14 +1311,14 @@
                 }
             }
 
-            // 2. Render Weekday Headers (Mon–Sun)
+            // 2. Render Weekday Headers (Mon–Sun, matching Olive table headers)
             const weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
             const headerContainer = document.getElementById('weekday-headers');
             if (headerContainer) {
                 const wkFont = isA4 ? 'text-xs py-1' : isA6 ? 'text-[8px] py-0.5' : 'text-[10px] sm:text-[11px] py-1';
                 headerContainer.innerHTML = weekdays.map(day => {
                     const isWeekend = day === 'SAT' || day === 'SUN';
-                    return `<div class="text-center ${wkFont} font-bold tracking-wider rounded-md ${isWeekend ? 'text-[#A06B50] bg-[#FFE8D6]/85' : 'text-[#6B705C] bg-[#F2F2EC]'}">${day}</div>`;
+                    return `<div class="text-center ${wkFont} font-bold tracking-wider rounded-md ${isWeekend ? 'text-white bg-[#CB997E]' : 'text-white bg-[#6B705C]'}">${day}</div>`;
                 }).join('');
             }
 
@@ -1497,19 +1496,16 @@
                 pageStyle.textContent = `@page { size: ${dims.w} ${dims.h}; margin: 0; }`;
             }
             if (printLabel) {
-                printLabel.textContent = `Print ${dims.short}`;
+                printLabel.textContent = 'Print';
             }
             if (printTipSize) {
                 printTipSize.textContent = dims.label;
             }
 
-            const activeCls = 'px-2.5 py-1.5 rounded-lg bg-white text-[#3A3D32] shadow-sm transition cursor-pointer';
-            const inactiveCls = 'px-2.5 py-1.5 rounded-lg text-[#6B705C] hover:text-[#3A3D32] transition cursor-pointer';
-
-            ['a4', 'a5', 'a6'].forEach(s => {
-                const btn = document.getElementById(`btn-size-${s}`);
-                if (btn) btn.className = size === s ? activeCls : inactiveCls;
-            });
+            const sizeSelect = document.getElementById('paper-size-select');
+            if (sizeSelect) {
+                sizeSelect.value = size;
+            }
         }
 
         function setPaperSize(size) {
@@ -1520,26 +1516,22 @@
         }
 
         function updateSimpleControls() {
-            const fltBtn = document.getElementById('btn-fltnum');
-            if (fltBtn) {
-                fltBtn.textContent = state.showFlightNumbers ? 'Times: On' : 'Times: Off';
-                fltBtn.className = state.showFlightNumbers
-                    ? 'px-3 py-2 rounded-xl bg-[#FFE8D6] text-[#5C493A] border border-[#DDBEA9] text-xs font-semibold transition cursor-pointer'
-                    : 'px-3 py-2 rounded-xl bg-[#EFECE6] text-[#6B705C] border border-transparent text-xs font-medium transition cursor-pointer';
+            const chkTimes = document.getElementById('chk-show-times');
+            if (chkTimes) {
+                chkTimes.checked = Boolean(state.showFlightNumbers);
             }
 
-            const activeCls = 'px-2.5 py-1.5 rounded-lg bg-white text-[#3A3D32] shadow-sm transition cursor-pointer';
-            const inactiveCls = 'px-2.5 py-1.5 rounded-lg text-[#6B705C] hover:text-[#3A3D32] transition cursor-pointer';
-            const tzLocal = document.getElementById('btn-tz-local');
-            const tzBase = document.getElementById('btn-tz-base');
-            if (tzLocal && tzBase) {
-                tzLocal.className = state.useLocalTime ? activeCls : inactiveCls;
-                tzBase.className = state.useLocalTime ? inactiveCls : activeCls;
+            const chkLocal = document.getElementById('chk-local-time');
+            if (chkLocal) {
+                chkLocal.checked = Boolean(state.useLocalTime);
             }
+
+            updateNetworkBadge();
         }
 
         function toggleFlightNumbers() {
-            state.showFlightNumbers = !state.showFlightNumbers;
+            const chkTimes = document.getElementById('chk-show-times');
+            state.showFlightNumbers = chkTimes ? chkTimes.checked : !state.showFlightNumbers;
             updateSimpleControls();
             saveStateToStorage();
             renderCalendar();
