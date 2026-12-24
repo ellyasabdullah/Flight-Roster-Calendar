@@ -1,34 +1,55 @@
-const SHARE_CACHE = 'flight-calendar-shared-v1';
+const SHARE_CACHE_NAME = 'flight-roster-share-cache-v1';
 
 self.addEventListener('install', () => {
-    self.skipWaiting();
+  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-    event.waitUntil(self.clients.claim());
+  event.waitUntil(self.clients.claim());
 });
 
 self.addEventListener('fetch', (event) => {
-    const url = new URL(event.request.url);
+  const url = new URL(event.request.url);
 
-    // Intercept files shared from Android's Share sheet
-    if (event.request.method === 'POST' && url.pathname.endsWith('/share-target')) {
-        event.respondWith((async () => {
-            try {
-                const formData = await event.request.formData();
-                const file = formData.get('roster');
-                if (file) {
-                    const cache = await caches.open(SHARE_CACHE);
-                    const headers = new Headers({
-                        'Content-Type': file.type || 'application/octet-stream',
-                        'X-File-Name': encodeURIComponent(file.name || 'shared-roster.pdf')
-                    });
-                    await cache.put('./pending-shared-roster', new Response(file, { headers }));
-                }
-            } catch (err) {
-                console.error('Share target error:', err);
+  if (event.request.method === 'POST' && url.pathname.endsWith('/share-target')) {
+    event.respondWith((async () => {
+      try {
+        const formData = await event.request.formData();
+        let file = formData.get('roster_file');
+        if (!file) {
+          for (const val of formData.values()) {
+            if (val && typeof val === 'object' && 'arrayBuffer' in val) {
+              file = val;
+              break;
             }
-            return Response.redirect('./?shared=1', 303);
-        })());
-    }
+          }
+        }
+
+        if (file) {
+          const cache = await caches.open(SHARE_CACHE_NAME);
+          const cacheKey = new URL('shared-roster-file', self.registration.scope).href;
+          const safeName = encodeURIComponent(file.name || 'shared-roster.pdf');
+          await cache.put(
+            cacheKey,
+            new Response(file, {
+              headers: {
+                'Content-Type': file.type || 'application/pdf',
+                'X-File-Name': safeName
+              }
+            })
+          );
+
+          const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+          for (const client of clientsList) {
+            client.postMessage({ type: 'SHARED_ROSTER_READY' });
+          }
+        }
+      } catch (err) {
+        console.error('Share target error:', err);
+      }
+
+      const redirectUrl = new URL('./?shared=1', self.registration.scope).href;
+      return Response.redirect(redirectUrl, 303);
+    })());
+  }
 });
