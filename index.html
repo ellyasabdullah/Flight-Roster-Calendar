@@ -688,6 +688,7 @@
         function buildDisplayEvents(daysInMonth) {
             const base = (state.homeBase || 'KUL').toUpperCase();
             const daySectors = {};
+            const pendingReturnArrivals = [];
 
             const origDays = Object.keys(state.events).map(Number).sort((a, b) => a - b);
             for (const origDay of origDays) {
@@ -721,9 +722,22 @@
 
                     // Place the sector on its actual departure day so arrival uses (+1) instead of departure using (-1)
                     const targetDay = origDay + depRes.dayDiff;
-                    if (targetDay < 1 || targetDay > daysInMonth) return;
-
+                    const arrDay = origDay + arrRes.dayDiff;
                     const arrRelDiff = arrRes.dayDiff - depRes.dayDiff;
+
+                    if (targetDay < 1 || targetDay > daysInMonth) {
+                        // If a return flight departed at the end of the previous month and arrives in this month, still mark arrival day as HOME
+                        if ((arrStn || '').toUpperCase() === base && (depStn || '').toUpperCase() !== base && arrDay >= 1 && arrDay <= daysInMonth) {
+                            const code = (depStn || ev.code || '').toUpperCase();
+                            pendingReturnArrivals.push({
+                                day: arrDay,
+                                code,
+                                city: AIRPORT_CITIES[code] || code
+                            });
+                        }
+                        return;
+                    }
+
                     const formattedArr = arrRelDiff > 0
                         ? `${arrRes.time}(+${arrRelDiff})`
                         : (arrRelDiff < 0 ? `${arrRes.time}(${arrRelDiff})` : arrRes.time);
@@ -734,7 +748,8 @@
                         depStn,
                         arrStn,
                         dep: depRes.time,
-                        arr: formattedArr
+                        arr: formattedArr,
+                        arrRelDiff
                     });
                 });
             }
@@ -747,7 +762,8 @@
                 if (!sectors || sectors.length === 0) continue;
 
                 const firstDep = (sectors[0].depStn || '').toUpperCase();
-                const lastArr = (sectors[sectors.length - 1].arrStn || '').toUpperCase();
+                const lastSector = sectors[sectors.length - 1];
+                const lastArr = (lastSector.arrStn || '').toUpperCase();
                 const awayStations = sectors
                     .flatMap(s => [s.depStn, s.arrStn])
                     .map(stn => (stn || '').toUpperCase())
@@ -761,7 +777,21 @@
                 } else if (firstDep === base && lastArr !== base) {
                     type = 'outbound';
                 } else if (firstDep !== base && lastArr === base) {
-                    type = 'return';
+                    // Overnight return flight crossing into the next day:
+                    // Mark departure day as AWAY (with flight & times) and arrival day as HOME
+                    if ((lastSector.arrRelDiff || 0) > 0) {
+                        type = 'layover';
+                        const arrivalDay = day + lastSector.arrRelDiff;
+                        if (arrivalDay >= 1 && arrivalDay <= daysInMonth) {
+                            pendingReturnArrivals.push({
+                                day: arrivalDay,
+                                code: primaryCode,
+                                city: primaryCity
+                            });
+                        }
+                    } else {
+                        type = 'return';
+                    }
                 } else {
                     type = 'outbound';
                 }
@@ -774,7 +804,19 @@
                 };
             }
 
-            // Recompute layover days between outbound and return departure days
+            // Place HOME markers on the arrival day of overnight return flights
+            for (const arr of pendingReturnArrivals) {
+                if (!displayEvents[arr.day]) {
+                    displayEvents[arr.day] = {
+                        type: 'return',
+                        code: arr.code,
+                        city: arr.city,
+                        sectors: []
+                    };
+                }
+            }
+
+            // Recompute layover days between outbound and return/away departure days
             const eventDays = Object.keys(displayEvents).map(Number).sort((a, b) => a - b);
             for (let i = 0; i < eventDays.length - 1; i++) {
                 const d1 = eventDays[i];
@@ -1337,10 +1379,8 @@
                     const citySize = isA4 ? 'text-xs' : isA6 ? 'text-[7.5px]' : 'text-[9.5px] sm:text-[10.5px]';
                     destHtml = `<div class="${citySize} font-bold text-[#3A3D32] leading-tight truncate mt-0.5">${cityLabel}</div>`;
 
-                    if (ev.type === 'layover') {
-                        const layoverSize = isA4 ? 'text-[10px]' : isA6 ? 'text-[6.5px]' : 'text-[8px]';
-                        detailsHtml = `<div class="${layoverSize} font-medium text-[#8C6851] mt-0.5 truncate">${ev.code} Layover</div>`;
-                    } else if (state.showFlightNumbers && ev.sectors && ev.sectors.length > 0) {
+                    const hasSectors = ev.sectors && ev.sectors.length > 0;
+                    if (state.showFlightNumbers && hasSectors) {
                         const hasSingleSector = ev.sectors.length === 1;
                         if (isA4) {
                             detailsHtml = `
@@ -1391,6 +1431,9 @@
                                 </div>
                             `;
                         }
+                    } else if (ev.type === 'layover') {
+                        const layoverSize = isA4 ? 'text-[10px]' : isA6 ? 'text-[6.5px]' : 'text-[8px]';
+                        detailsHtml = `<div class="${layoverSize} font-medium text-[#8C6851] mt-0.5 truncate">${ev.code} Layover</div>`;
                     }
                 }
 
