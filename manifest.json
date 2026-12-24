@@ -1,7 +1,7 @@
 {
-  "name": "Flight Roster Fridge Calendar",
-  "short_name": "Flight Calendar",
-  "description": "Printable A5 & A4 Flight Roster Fridge Calendar with local airport timezones.",
+  "name": "MH Flight Roster Calendar",
+  "short_name": "Flight Roster",
+  "description": "Printable Flight Roster",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
