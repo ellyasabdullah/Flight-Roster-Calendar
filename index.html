@@ -636,20 +636,27 @@
             }
         }
 
-        function convertTimeBetweenAirports(year, monthIndex, dayNum, timeStr, baseAirport, targetAirport) {
-            if (!timeStr) return timeStr;
+        function resolveTimeInAirport(year, monthIndex, dayNum, timeStr, baseAirport, targetAirport, useLocalTime) {
+            if (!timeStr) return { time: '', dayDiff: 0 };
             const match = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})(?:\(([+-]\d+)\))?$/);
-            if (!match) return timeStr;
+            if (!match) return { time: String(timeStr).trim(), dayDiff: 0 };
+
+            const h = parseInt(match[1], 10);
+            const m = parseInt(match[2], 10);
+            const dayOffset = match[3] ? parseInt(match[3], 10) : 0;
+            const paddedBase = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+
+            if (!useLocalTime) {
+                return { time: paddedBase, dayDiff: dayOffset };
+            }
 
             const baseCode = (baseAirport || 'KUL').toUpperCase();
             const targetCode = (targetAirport || baseCode).toUpperCase();
             const baseTz = AIRPORT_TIMEZONES[baseCode] || 'Asia/Kuala_Lumpur';
             const targetTz = AIRPORT_TIMEZONES[targetCode];
-            if (!targetTz || targetTz === baseTz) return timeStr;
-
-            const h = parseInt(match[1], 10);
-            const m = parseInt(match[2], 10);
-            const dayOffset = match[3] ? parseInt(match[3], 10) : 0;
+            if (!targetTz || targetTz === baseTz) {
+                return { time: paddedBase, dayDiff: dayOffset };
+            }
 
             // Construct nominal UTC timestamp for the base-time wall clock
             const nominalUtcMs = Date.UTC(year, monthIndex, dayNum + dayOffset, h, m, 0);
@@ -665,7 +672,7 @@
             const localH = String(targetLocalDate.getUTCHours()).padStart(2, '0');
             const localM = String(targetLocalDate.getUTCMinutes()).padStart(2, '0');
 
-            // Compute calendar day difference relative to the roster cell's date (year, monthIndex, dayNum)
+            // Compute calendar day difference relative to the roster cell's original date
             const cellMidnightUtc = Date.UTC(year, monthIndex, dayNum, 0, 0, 0);
             const localMidnightUtc = Date.UTC(
                 targetLocalDate.getUTCFullYear(),
@@ -675,42 +682,120 @@
             );
             const diffDays = Math.round((localMidnightUtc - cellMidnightUtc) / 86400000);
 
-            if (diffDays > 0) return `${localH}:${localM}(+${diffDays})`;
-            if (diffDays < 0) return `${localH}:${localM}(${diffDays})`;
-            return `${localH}:${localM}`;
+            return { time: `${localH}:${localM}`, dayDiff: diffDays };
         }
 
-        function getFormattedSectorTimes(dayNum, ev, sector, sectorIndex) {
-            if (!state.useLocalTime) {
-                return { dep: sector.dep, arr: sector.arr };
+        function buildDisplayEvents(daysInMonth) {
+            const base = (state.homeBase || 'KUL').toUpperCase();
+            const daySectors = {};
+
+            const origDays = Object.keys(state.events).map(Number).sort((a, b) => a - b);
+            for (const origDay of origDays) {
+                const ev = state.events[origDay];
+                if (!ev || ev.type === 'layover' || !ev.sectors || ev.sectors.length === 0) continue;
+
+                ev.sectors.forEach((sector, sIdx) => {
+                    let depStn = sector.depStn;
+                    let arrStn = sector.arrStn;
+
+                    if (!depStn || !arrStn) {
+                        if (ev.type === 'outbound') {
+                            depStn = depStn || base;
+                            arrStn = arrStn || ev.code;
+                        } else if (ev.type === 'return') {
+                            depStn = depStn || ev.code;
+                            arrStn = arrStn || base;
+                        } else if (ev.type === 'turnaround') {
+                            if (sIdx === 0) {
+                                depStn = depStn || base;
+                                arrStn = arrStn || ev.code;
+                            } else {
+                                depStn = depStn || ev.code;
+                                arrStn = arrStn || base;
+                            }
+                        }
+                    }
+
+                    const depRes = resolveTimeInAirport(state.year, state.monthIndex, origDay, sector.dep, base, depStn, state.useLocalTime);
+                    const arrRes = resolveTimeInAirport(state.year, state.monthIndex, origDay, sector.arr, base, arrStn, state.useLocalTime);
+
+                    // Place the sector on its actual departure day so arrival uses (+1) instead of departure using (-1)
+                    const targetDay = origDay + depRes.dayDiff;
+                    if (targetDay < 1 || targetDay > daysInMonth) return;
+
+                    const arrRelDiff = arrRes.dayDiff - depRes.dayDiff;
+                    const formattedArr = arrRelDiff > 0
+                        ? `${arrRes.time}(+${arrRelDiff})`
+                        : (arrRelDiff < 0 ? `${arrRes.time}(${arrRelDiff})` : arrRes.time);
+
+                    if (!daySectors[targetDay]) daySectors[targetDay] = [];
+                    daySectors[targetDay].push({
+                        flt: sector.flt,
+                        depStn,
+                        arrStn,
+                        dep: depRes.time,
+                        arr: formattedArr
+                    });
+                });
             }
 
-            const base = state.homeBase || 'KUL';
-            let depStn = sector.depStn;
-            let arrStn = sector.arrStn;
+            const displayEvents = {};
+            const sortedDays = Object.keys(daySectors).map(Number).sort((a, b) => a - b);
 
-            if (!depStn || !arrStn) {
-                if (ev.type === 'outbound') {
-                    depStn = depStn || base;
-                    arrStn = arrStn || ev.code;
-                } else if (ev.type === 'return') {
-                    depStn = depStn || ev.code;
-                    arrStn = arrStn || base;
-                } else if (ev.type === 'turnaround') {
-                    if (sectorIndex === 0) {
-                        depStn = depStn || base;
-                        arrStn = arrStn || ev.code;
-                    } else {
-                        depStn = depStn || ev.code;
-                        arrStn = arrStn || base;
+            for (const day of sortedDays) {
+                const sectors = daySectors[day];
+                if (!sectors || sectors.length === 0) continue;
+
+                const firstDep = (sectors[0].depStn || '').toUpperCase();
+                const lastArr = (sectors[sectors.length - 1].arrStn || '').toUpperCase();
+                const awayStations = sectors
+                    .flatMap(s => [s.depStn, s.arrStn])
+                    .map(stn => (stn || '').toUpperCase())
+                    .filter(stn => stn && stn !== base);
+                const primaryCode = awayStations[0] || lastArr;
+                const primaryCity = AIRPORT_CITIES[primaryCode] || primaryCode;
+
+                let type = 'turnaround';
+                if (firstDep === base && lastArr === base) {
+                    type = 'turnaround';
+                } else if (firstDep === base && lastArr !== base) {
+                    type = 'outbound';
+                } else if (firstDep !== base && lastArr === base) {
+                    type = 'return';
+                } else {
+                    type = 'outbound';
+                }
+
+                displayEvents[day] = {
+                    type,
+                    code: primaryCode,
+                    city: primaryCity,
+                    sectors
+                };
+            }
+
+            // Recompute layover days between outbound and return departure days
+            const eventDays = Object.keys(displayEvents).map(Number).sort((a, b) => a - b);
+            for (let i = 0; i < eventDays.length - 1; i++) {
+                const d1 = eventDays[i];
+                const d2 = eventDays[i + 1];
+                const ev1 = displayEvents[d1];
+                const ev2 = displayEvents[d2];
+                if (ev1.type === 'outbound' && (ev2.type === 'return' || ev2.code === ev1.code)) {
+                    for (let layDay = d1 + 1; layDay < d2; layDay++) {
+                        if (!displayEvents[layDay]) {
+                            displayEvents[layDay] = {
+                                type: 'layover',
+                                code: ev1.code,
+                                city: ev1.city,
+                                sectors: []
+                            };
+                        }
                     }
                 }
             }
 
-            return {
-                dep: convertTimeBetweenAirports(state.year, state.monthIndex, dayNum, sector.dep, base, depStn),
-                arr: convertTimeBetweenAirports(state.year, state.monthIndex, dayNum, sector.arr, base, arrStn)
-            };
+            return displayEvents;
         }
 
         function formatTimeCompactHtml(timeStr) {
@@ -1201,6 +1286,7 @@
             const leadingBlanks = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
             const daysInMonth = new Date(state.year, state.monthIndex + 1, 0).getDate();
             const totalCells = leadingBlanks + daysInMonth > 35 ? 42 : 35;
+            const displayEvents = buildDisplayEvents(daysInMonth);
 
             const gridEl = document.getElementById('calendar-grid');
             if (!gridEl) return;
@@ -1216,7 +1302,7 @@
                     continue;
                 }
 
-                const ev = state.events[dayNum];
+                const ev = displayEvents[dayNum];
                 const dayOfWeek = new Date(state.year, state.monthIndex, dayNum).getDay();
                 const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
 
@@ -1259,9 +1345,8 @@
                         if (isA4) {
                             detailsHtml = `
                                 <div class="mt-1.5 space-y-0.5 tabular-nums">
-                                    ${ev.sectors.map((s, sIdx) => {
-                                        const times = getFormattedSectorTimes(dayNum, ev, s, sIdx);
-                                        const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(times.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(times.arr)}</span>`;
+                                    ${ev.sectors.map(s => {
+                                        const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(s.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(s.arr)}</span>`;
                                         return `
                                             <div class="flex flex-wrap items-baseline justify-between gap-x-1 text-[10px] sm:text-[10.5px] leading-tight text-[#5E6251]">
                                                 <span class="font-bold text-[#3A3D32] shrink-0">${s.flt}</span>
@@ -1274,9 +1359,8 @@
                         } else if (isA6) {
                             detailsHtml = `
                                 <div class="mt-0.5 space-y-[1px] tabular-nums">
-                                    ${ev.sectors.map((s, sIdx) => {
-                                        const times = getFormattedSectorTimes(dayNum, ev, s, sIdx);
-                                        const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(times.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(times.arr)}</span>`;
+                                    ${ev.sectors.map(s => {
+                                        const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(s.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(s.arr)}</span>`;
                                         return `
                                             <div class="leading-none">
                                                 <div class="text-[5.5px] font-bold text-[#3A3D32] leading-none">${s.flt}</div>
@@ -1289,10 +1373,9 @@
                         } else {
                             detailsHtml = `
                                 <div class="mt-0.5 space-y-[1px] tabular-nums">
-                                    ${ev.sectors.map((s, sIdx) => {
-                                        const times = getFormattedSectorTimes(dayNum, ev, s, sIdx);
-                                        const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(times.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(times.arr)}</span>`;
-                                        const stackInLandscape = hasSingleSector && (/[+-]\d/.test(times.dep) || /[+-]\d/.test(times.arr));
+                                    ${ev.sectors.map(s => {
+                                        const timeRangeHtml = `<span class="whitespace-nowrap">${formatTimeCompactHtml(s.dep)}–</span><span class="whitespace-nowrap">${formatTimeCompactHtml(s.arr)}</span>`;
+                                        const stackInLandscape = hasSingleSector && (/[+-]\d/.test(s.dep) || /[+-]\d/.test(s.arr));
                                         return stackInLandscape ? `
                                             <div class="leading-tight">
                                                 <div class="text-[7px] font-bold text-[#3A3D32] leading-none">${s.flt}</div>
