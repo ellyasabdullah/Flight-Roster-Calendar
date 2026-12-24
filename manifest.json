@@ -1,21 +1,20 @@
 {
   "name": "MH Flight Roster Calendar",
-  "short_name": "Flight Roster",
-  "description": "Printable Flight Roster",
+  "short_name": "MH Roster",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f1f5f9",
-  "theme_color": "#1e3a8a",
+  "background_color": "#DDBEA9",
+  "theme_color": "#6B705C",
   "icons": [
     {
-      "src": "icon-192.png",
+      "src": "./icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "icon-512.png",
+      "src": "./icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
@@ -28,16 +27,17 @@
     "params": {
       "files": [
         {
-          "name": "roster",
+          "name": "roster_file",
           "accept": [
             "application/pdf",
             ".pdf",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "application/vnd.ms-excel",
             ".xlsx",
+            "application/vnd.ms-excel",
             ".xls",
             "text/csv",
-            ".csv"
+            ".csv",
+            "application/octet-stream"
           ]
         }
       ]
