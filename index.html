@@ -395,6 +395,7 @@
             monthIndex: today.getMonth(),
             crewName: '',
             homeBase: '',
+            sourceTimeMode: 'auto', // 'local', 'base', 'utc', or 'auto'
             events: {},
             paperSize: 'a5',
             orientation: 'landscape',
@@ -412,6 +413,7 @@
                     monthIndex: state.monthIndex,
                     crewName: state.crewName,
                     homeBase: state.homeBase,
+                    sourceTimeMode: state.sourceTimeMode,
                     events: state.events,
                     paperSize: state.paperSize,
                     showFlightNumbers: state.showFlightNumbers,
@@ -431,6 +433,11 @@
                 if (typeof saved.monthIndex === 'number') state.monthIndex = saved.monthIndex;
                 if (typeof saved.crewName === 'string') state.crewName = saved.crewName;
                 if (typeof saved.homeBase === 'string') state.homeBase = saved.homeBase;
+                if (saved.sourceTimeMode === 'local' || saved.sourceTimeMode === 'base' || saved.sourceTimeMode === 'utc') {
+                    state.sourceTimeMode = saved.sourceTimeMode;
+                } else {
+                    state.sourceTimeMode = 'auto';
+                }
                 if (saved.events && typeof saved.events === 'object') state.events = saved.events;
                 if (saved.paperSize === 'a4' || saved.paperSize === 'a5' || saved.paperSize === 'a6') {
                     state.paperSize = saved.paperSize;
@@ -573,7 +580,13 @@
 
                 // Register Service Worker if served over HTTP/HTTPS
                 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-                    navigator.serviceWorker.register('./sw.js').catch(() => {});
+                    const reg = await navigator.serviceWorker.register('./sw.js').catch(() => null);
+                    if (reg && reg.update) reg.update().catch(() => {});
+                    navigator.serviceWorker.addEventListener('message', (event) => {
+                        if (event.data && event.data.type === 'SHARED_ROSTER_READY') {
+                            checkSharedRosterFile();
+                        }
+                    });
                 }
 
                 // Check for files shared via Android Web Share Target
@@ -587,13 +600,39 @@
             if (!('caches' in window)) return;
             try {
                 const cache = await caches.open(SHARE_CACHE_NAME);
-                const response = await cache.match(SHARE_CACHE_KEY);
+                const scopedKey = new URL('./shared-roster-file', window.location.href).href;
+                const candidateKeys = [scopedKey, SHARE_CACHE_KEY];
+                let response = null;
+                let matchedKey = null;
+
+                for (const key of candidateKeys) {
+                    const hit = await cache.match(key);
+                    if (hit) {
+                        response = hit;
+                        matchedKey = key;
+                        break;
+                    }
+                }
+
+                // Fallback: grab any cached entry in the share cache
+                if (!response) {
+                    const keys = await cache.keys();
+                    if (keys.length > 0) {
+                        matchedKey = keys[0];
+                        response = await cache.match(matchedKey);
+                    }
+                }
+
                 if (!response) return;
 
                 const blob = await response.blob();
-                const fileName = response.headers.get('X-File-Name') || 'shared-roster.pdf';
+                const rawName = response.headers.get('X-File-Name') || 'shared-roster.pdf';
+                let fileName = rawName;
+                try {
+                    fileName = decodeURIComponent(rawName);
+                } catch (_) {}
                 const fileType = response.headers.get('Content-Type') || blob.type || 'application/pdf';
-                await cache.delete(SHARE_CACHE_KEY);
+                await cache.delete(matchedKey);
 
                 if (window.history && window.location.search.includes('shared=')) {
                     const cleanUrl = window.location.pathname;
@@ -608,9 +647,10 @@
         }
 
         // =====================================================================
-        // LOCAL AIRPORT TIMEZONE CONVERSION HELPERS
+        // LOCAL AIRPORT TIMEZONE CONVERSION & AUTO-DETECTION HELPERS
         // =====================================================================
         function getTimeZoneOffsetMinutes(timeZone, utcDate) {
+            if (timeZone === 'UTC') return 0;
             try {
                 const dtf = new Intl.DateTimeFormat('en-US', {
                     timeZone,
@@ -635,53 +675,167 @@
             }
         }
 
-        function resolveTimeInAirport(year, monthIndex, dayNum, timeStr, baseAirport, targetAirport, useLocalTime) {
-            if (!timeStr) return { time: '', dayDiff: 0 };
+        function parseClockTime(timeStr) {
+            if (!timeStr) return null;
             const match = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})(?:\(([+-]\d+)\))?$/);
-            if (!match) return { time: String(timeStr).trim(), dayDiff: 0 };
+            if (!match) return null;
+            return {
+                h: parseInt(match[1], 10),
+                m: parseInt(match[2], 10),
+                dayOffset: match[3] ? parseInt(match[3], 10) : 0,
+                hasExplicitOffset: Boolean(match[3])
+            };
+        }
 
-            const h = parseInt(match[1], 10);
-            const m = parseInt(match[2], 10);
-            const dayOffset = match[3] ? parseInt(match[3], 10) : 0;
-            const paddedBase = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        function wallClockToUtcMs(year, monthIndex, dayNum, h, m, timeZone) {
+            const nominalUtcMs = Date.UTC(year, monthIndex, dayNum, h, m, 0);
+            const approxOffset = getTimeZoneOffsetMinutes(timeZone, new Date(nominalUtcMs));
+            const exactUtcMs = nominalUtcMs - approxOffset * 60000;
+            const refinedOffset = getTimeZoneOffsetMinutes(timeZone, new Date(exactUtcMs));
+            return nominalUtcMs - refinedOffset * 60000;
+        }
 
-            if (!useLocalTime) {
-                return { time: paddedBase, dayDiff: dayOffset };
+        function utcMsToAirportClock(utcMs, year, monthIndex, origDay, timeZone) {
+            const utcDate = new Date(utcMs);
+            const targetOffset = getTimeZoneOffsetMinutes(timeZone, utcDate);
+            const localDate = new Date(utcMs + targetOffset * 60000);
+            const localH = String(localDate.getUTCHours()).padStart(2, '0');
+            const localM = String(localDate.getUTCMinutes()).padStart(2, '0');
+            const cellMidnightUtc = Date.UTC(year, monthIndex, origDay, 0, 0, 0);
+            const localMidnightUtc = Date.UTC(
+                localDate.getUTCFullYear(),
+                localDate.getUTCMonth(),
+                localDate.getUTCDate(),
+                0, 0, 0
+            );
+            const dayDiff = Math.round((localMidnightUtc - cellMidnightUtc) / 86400000);
+            return { time: `${localH}:${localM}`, dayDiff };
+        }
+
+        function getAirportTz(code, fallbackTz) {
+            const key = (code || '').toUpperCase();
+            return AIRPORT_TIMEZONES[key] || fallbackTz || 'Asia/Kuala_Lumpur';
+        }
+
+        function detectSourceTimeModeFromSectors(allSectors, baseAirport, year, monthIndex, fullText = '') {
+            // 1. Check explicit header hints in the uploaded document text
+            if (fullText) {
+                if (/\b(?:times?\s*(?:are\s*)?in\s*local|all\s*times\s*local|local\s*time|\(LT\))\b/i.test(fullText)) {
+                    return 'local';
+                }
+                if (/\b(?:times?\s*(?:are\s*)?in\s*utc|all\s*times\s*utc|\(UTC\))\b/i.test(fullText)) {
+                    return 'utc';
+                }
+                if (/\b(?:times?\s*(?:are\s*)?in\s*base|base\s*time|home\s*base\s*time)\b/i.test(fullText)) {
+                    return 'base';
+                }
             }
 
             const baseCode = (baseAirport || 'KUL').toUpperCase();
-            const targetCode = (targetAirport || baseCode).toUpperCase();
-            const baseTz = AIRPORT_TIMEZONES[baseCode] || 'Asia/Kuala_Lumpur';
-            const targetTz = AIRPORT_TIMEZONES[targetCode];
-            if (!targetTz || targetTz === baseTz) {
-                return { time: paddedBase, dayDiff: dayOffset };
+            const baseTz = getAirportTz(baseCode, 'Asia/Kuala_Lumpur');
+            const refDate = new Date(Date.UTC(year, monthIndex, 15, 12, 0, 0));
+
+            const routeDurations = {}; // "AAA-BBB" -> { local: [], base: [] }
+            let localScore = 0;
+            let baseScore = 0;
+
+            for (const s of allSectors) {
+                const depCode = (s.depStn || '').toUpperCase();
+                const arrCode = (s.arrStn || '').toUpperCase();
+                if (!depCode || !arrCode || depCode === arrCode) continue;
+
+                const depTz = getAirportTz(depCode, baseTz);
+                const arrTz = getAirportTz(arrCode, baseTz);
+                const depOff = getTimeZoneOffsetMinutes(depTz, refDate);
+                const arrOff = getTimeZoneOffsetMinutes(arrTz, refDate);
+                if (depOff === arrOff) continue;
+
+                const depParsed = parseClockTime(s.dep);
+                const arrParsed = parseClockTime(s.arr);
+                if (!depParsed || !arrParsed) continue;
+
+                const depMin = depParsed.h * 60 + depParsed.m + depParsed.dayOffset * 1440;
+                const arrMin = arrParsed.h * 60 + arrParsed.m + arrParsed.dayOffset * 1440;
+
+                let durBase = arrMin - depMin;
+                if (durBase <= 0 && !arrParsed.hasExplicitOffset) durBase += 1440;
+
+                let durLocal = (arrMin - arrOff) - (depMin - depOff);
+                if (durLocal <= 0 && !arrParsed.hasExplicitOffset) durLocal += 1440;
+
+                const key = `${depCode}-${arrCode}`;
+                if (!routeDurations[key]) routeDurations[key] = { local: [], base: [] };
+                routeDurations[key].local.push(durLocal);
+                routeDurations[key].base.push(durBase);
+
+                // Penalize impossible durations (< 35 min or > 17 hrs)
+                if (durLocal >= 35 && durLocal <= 1020) localScore += 1;
+                if (durBase >= 35 && durBase <= 1020) baseScore += 1;
+                if (durBase < 35 || durBase > 1020) localScore += 3;
+                if (durLocal < 35 || durLocal > 1020) baseScore += 3;
             }
 
-            // Construct nominal UTC timestamp for the base-time wall clock
-            const nominalUtcMs = Date.UTC(year, monthIndex, dayNum + dayOffset, h, m, 0);
-            const approxBaseOffset = getTimeZoneOffsetMinutes(baseTz, new Date(nominalUtcMs));
-            const exactUtcMs = nominalUtcMs - approxBaseOffset * 60000;
-            const refinedBaseOffset = getTimeZoneOffsetMinutes(baseTz, new Date(exactUtcMs));
-            const finalUtcDate = new Date(nominalUtcMs - refinedBaseOffset * 60000);
+            // Compare outbound vs return flight time symmetry (strongest signal!)
+            const checkedPairs = new Set();
+            for (const key of Object.keys(routeDurations)) {
+                const [a, b] = key.split('-');
+                const revKey = `${b}-${a}`;
+                const pairId = [a, b].sort().join('-');
+                if (checkedPairs.has(pairId) || !routeDurations[revKey]) continue;
+                checkedPairs.add(pairId);
 
-            // Format in target airport local timezone
-            const targetOffset = getTimeZoneOffsetMinutes(targetTz, finalUtcDate);
-            const targetLocalDate = new Date(finalUtcDate.getTime() + targetOffset * 60000);
+                const avg = arr => arr.reduce((acc, v) => acc + v, 0) / arr.length;
+                const diffLocal = Math.abs(avg(routeDurations[key].local) - avg(routeDurations[revKey].local));
+                const diffBase = Math.abs(avg(routeDurations[key].base) - avg(routeDurations[revKey].base));
 
-            const localH = String(targetLocalDate.getUTCHours()).padStart(2, '0');
-            const localM = String(targetLocalDate.getUTCMinutes()).padStart(2, '0');
+                if (diffLocal + 35 < diffBase) localScore += 10;
+                else if (diffBase + 35 < diffLocal) baseScore += 10;
+            }
 
-            // Compute calendar day difference relative to the roster cell's original date
-            const cellMidnightUtc = Date.UTC(year, monthIndex, dayNum, 0, 0, 0);
-            const localMidnightUtc = Date.UTC(
-                targetLocalDate.getUTCFullYear(),
-                targetLocalDate.getUTCMonth(),
-                targetLocalDate.getUTCDate(),
-                0, 0, 0
+            return localScore >= baseScore ? 'local' : 'base';
+        }
+
+        function resolveSectorTimes(year, monthIndex, origDay, sector, baseAirport, sourceTimeMode, useLocalTime) {
+            const baseCode = (baseAirport || 'KUL').toUpperCase();
+            const baseTz = getAirportTz(baseCode, 'Asia/Kuala_Lumpur');
+            const depTz = getAirportTz(sector.depStn, baseTz);
+            const arrTz = getAirportTz(sector.arrStn, baseTz);
+
+            const depParsed = parseClockTime(sector.dep);
+            const arrParsed = parseClockTime(sector.arr);
+            if (!depParsed || !arrParsed) {
+                return {
+                    depRes: { time: sector.dep || '', dayDiff: 0 },
+                    arrRes: { time: sector.arr || '', dayDiff: 0 }
+                };
+            }
+
+            const depSourceTz = sourceTimeMode === 'local' ? depTz : (sourceTimeMode === 'utc' ? 'UTC' : baseTz);
+            const arrSourceTz = sourceTimeMode === 'local' ? arrTz : (sourceTimeMode === 'utc' ? 'UTC' : baseTz);
+
+            const depUtcMs = wallClockToUtcMs(
+                year, monthIndex, origDay + depParsed.dayOffset, depParsed.h, depParsed.m, depSourceTz
             );
-            const diffDays = Math.round((localMidnightUtc - cellMidnightUtc) / 86400000);
+            let arrDayInput = origDay + arrParsed.dayOffset;
+            let arrUtcMs = wallClockToUtcMs(
+                year, monthIndex, arrDayInput, arrParsed.h, arrParsed.m, arrSourceTz
+            );
 
-            return { time: `${localH}:${localM}`, dayDiff: diffDays };
+            // If arrival UTC is earlier than departure UTC and the PDF omitted (+1), it arrives the next day
+            if (!arrParsed.hasExplicitOffset && arrUtcMs <= depUtcMs) {
+                arrDayInput += 1;
+                arrUtcMs = wallClockToUtcMs(
+                    year, monthIndex, arrDayInput, arrParsed.h, arrParsed.m, arrSourceTz
+                );
+            }
+
+            const depTargetTz = useLocalTime ? depTz : baseTz;
+            const arrTargetTz = useLocalTime ? arrTz : baseTz;
+
+            return {
+                depRes: utcMsToAirportClock(depUtcMs, year, monthIndex, origDay, depTargetTz),
+                arrRes: utcMsToAirportClock(arrUtcMs, year, monthIndex, origDay, arrTargetTz)
+            };
         }
 
         function buildDisplayEvents(daysInMonth) {
@@ -690,6 +844,32 @@
             const pendingReturnArrivals = [];
 
             const origDays = Object.keys(state.events).map(Number).sort((a, b) => a - b);
+
+            // Auto-detect source time mode for older saved rosters if needed
+            let effectiveSourceMode = state.sourceTimeMode;
+            if (!effectiveSourceMode || effectiveSourceMode === 'auto') {
+                const flatSectors = [];
+                for (const d of origDays) {
+                    const ev = state.events[d];
+                    if (ev && ev.sectors) {
+                        ev.sectors.forEach((sec, idx) => {
+                            let depStn = sec.depStn;
+                            let arrStn = sec.arrStn;
+                            if (!depStn || !arrStn) {
+                                if (ev.type === 'outbound') { depStn = depStn || base; arrStn = arrStn || ev.code; }
+                                else if (ev.type === 'return') { depStn = depStn || ev.code; arrStn = arrStn || base; }
+                                else if (ev.type === 'turnaround') {
+                                    depStn = depStn || (idx === 0 ? base : ev.code);
+                                    arrStn = arrStn || (idx === 0 ? ev.code : base);
+                                }
+                            }
+                            flatSectors.push({ ...sec, depStn, arrStn });
+                        });
+                    }
+                }
+                effectiveSourceMode = detectSourceTimeModeFromSectors(flatSectors, base, state.year, state.monthIndex);
+            }
+
             for (const origDay of origDays) {
                 const ev = state.events[origDay];
                 if (!ev || ev.type === 'layover' || !ev.sectors || ev.sectors.length === 0) continue;
@@ -716,8 +896,15 @@
                         }
                     }
 
-                    const depRes = resolveTimeInAirport(state.year, state.monthIndex, origDay, sector.dep, base, depStn, state.useLocalTime);
-                    const arrRes = resolveTimeInAirport(state.year, state.monthIndex, origDay, sector.arr, base, arrStn, state.useLocalTime);
+                    const { depRes, arrRes } = resolveSectorTimes(
+                        state.year,
+                        state.monthIndex,
+                        origDay,
+                        { ...sector, depStn, arrStn },
+                        base,
+                        effectiveSourceMode,
+                        state.useLocalTime
+                    );
 
                     // Place the sector on its actual departure day so arrival uses (+1) instead of departure using (-1)
                     const targetDay = origDay + depRes.dayDiff;
@@ -894,6 +1081,7 @@
                 state.monthIndex = parsed.monthIndex;
                 state.crewName = parsed.crewName || '';
                 state.homeBase = parsed.homeBase || 'KUL';
+                state.sourceTimeMode = parsed.sourceTimeMode || 'auto';
                 state.events = parsed.events;
 
                 saveStateToStorage();
@@ -1264,7 +1452,10 @@
                 }
             }
 
-            return { year, monthIndex, crewName, homeBase, events };
+            const allParsedSectors = Object.values(daySectors).flat();
+            const sourceTimeMode = detectSourceTimeModeFromSectors(allParsedSectors, homeBase, year, monthIndex, fullText);
+
+            return { year, monthIndex, crewName, homeBase, sourceTimeMode, events };
         }
 
         // =====================================================================
@@ -1359,16 +1550,16 @@
 
                     if (ev.type === 'turnaround') {
                         cardClasses = 'bg-[#F2F2EC] border-[#B7B7A4]';
-                        badgeHtml = `<span class="rounded bg-[#A5A58D] text-white ${badgeSize} font-bold tracking-wide leading-none">${ev.code}</span>`;
+                        badgeHtml = `<span class="rounded bg-[#A5A58D] text-white ${badgeSize} font-bold tracking-wide leading-none whitespace-nowrap shrink-0">${ev.code}</span>`;
                     } else if (ev.type === 'outbound') {
                         cardClasses = 'bg-[#E9EBE4] border-[#6B705C]/70';
-                        badgeHtml = `<span class="rounded bg-[#6B705C] text-white ${badgeSize} font-bold tracking-wide leading-none">→ ${ev.code}</span>`;
+                        badgeHtml = `<span class="rounded bg-[#6B705C] text-white ${badgeSize} font-bold tracking-wide leading-none whitespace-nowrap shrink-0">→ ${ev.code}</span>`;
                     } else if (ev.type === 'layover') {
                         cardClasses = 'bg-[#FFF5EC] border-[#DDBEA9]';
-                        badgeHtml = `<span class="rounded bg-[#FFE8D6] text-[#6B4E3D] border border-[#DDBEA9] ${badgeSize} font-bold tracking-wide leading-none">AWAY</span>`;
+                        badgeHtml = `<span class="rounded bg-[#FFE8D6] text-[#6B4E3D] border border-[#DDBEA9] ${badgeSize} font-bold tracking-wide leading-none whitespace-nowrap shrink-0">AWAY</span>`;
                     } else if (ev.type === 'return') {
                         cardClasses = 'bg-[#FBF1EA] border-[#CB997E]';
-                        badgeHtml = `<span class="rounded bg-[#CB997E] text-white ${badgeSize} font-bold tracking-wide leading-none">HOME</span>`;
+                        badgeHtml = `<span class="rounded bg-[#CB997E] text-white ${badgeSize} font-bold tracking-wide leading-none whitespace-nowrap shrink-0">HOME</span>`;
                     }
 
                     const cityLabel = ev.type === 'return'
@@ -1554,6 +1745,12 @@
         // =====================================================================
         window.addEventListener('online', updateNetworkBadge);
         window.addEventListener('offline', updateNetworkBadge);
+        window.addEventListener('focus', checkSharedRosterFile);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                checkSharedRosterFile();
+            }
+        });
 
         document.addEventListener('DOMContentLoaded', () => {
             loadStateFromStorage();
